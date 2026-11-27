@@ -54,6 +54,8 @@ paseo plugin add git:web-ant/Conversation-Hub-Paseo
 
 Select **Conversation Hub** in **Settings → Sidebar → Sidebar view** on each device. Open **Settings → Plugins → Conversation Hub** for appearance, language, automatic assignment, and the full description.
 
+For provider-based tabs, select **Chats / Work** as the sidebar view. Chats uses `pi-chat` and Work uses `pi`. Pins, projects, and recent conversations follow the selected provider; **In progress** is shared, and conversations listed there are not repeated in Recent. The **+** on a project adds a conversation to an existing workspace in that project. On Chats, **New Chat** uses the workspace chosen in **Settings → Plugins → Conversation Hub · Chats / Work**. That workspace is omitted from Projects on Chats.
+
 The runtime ID is **`conversation-hub`** and the display name is **Conversation Hub**. Version 0.3.1 uses the new ID for fresh installations.
 
 ## Registry listing and the list icon

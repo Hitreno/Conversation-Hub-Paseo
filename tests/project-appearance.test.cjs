@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
-function harness({ groups = [], options = {}, agents = [] } = {}) {
+function harness({ groups = [], options = {}, agents = [], startConversation } = {}) {
   options = {search:'',filter:'all',sortBy:'manual',sortDirection:'asc',...options};
   let cursor = 0, tree;
   const states = [], calls = [];
@@ -28,7 +28,7 @@ function harness({ groups = [], options = {}, agents = [] } = {}) {
     },
     '@getpaseo/plugin/client/ui': { TextInput: 'TextInput' },
     './visuals': { FeedbackPressable: 'Button', Glyph: 'Glyph' },
-    './conversation-view': { useConversationView: () => ({ options, foldersForHost: () => groups, unfiledOrder: () => [] }) },
+    './conversation-view': { useConversationView: () => ({ options, startConversation, foldersForHost: () => groups, unfiledOrder: () => [] }) },
     './image-picker': { pickIconImage: async () => null },
     './context-menu': {}, './drag-and-drop': {}, './touch-drag':{useTouchDrag:()=>null}, './steady':{useSteadyList:l=>l}, '../shared/activity':{timeBucket:()=>'older'}, '../shared/settings': {}, '../shared/model': (()=>{const mod={exports:{}};new Function('exports',ts.transpileModule(fs.readFileSync(require.resolve('../shared/model.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(mod.exports);return mod.exports})(),
     '../shared/status': { quietSubtask: () => false, aggregateStates: () => ({ state: 'idle', hasUpdates: false }) },
@@ -65,6 +65,18 @@ function harness({ groups = [], options = {}, agents = [] } = {}) {
   return { settings, calls, render, nodes, find, button, open, setName, save, placed(){cursor=0;return mod.exports.PlacedProject({group:groups[0],groups,hostId:'local',view:{},row(){}})}, branch:()=>nodes().find(node=>node.props?.title) };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('project plus adds a conversation to its workspace in the provider view', () => {
+  const workspaces = [];
+  const h = harness({ options: { provider: 'pi' }, startConversation: { busy: false, run: ref => workspaces.push(ref) } });
+  const plus = h.find('New conversation · Original');
+  assert.equal(plus.props.disabled, false);
+  plus.props.onPress();
+  assert.deepEqual(workspaces, [{ hostId: 'local' }]);
+  assert.equal(h.branch().props.hoverAction, false);
+  const busy = harness({ options: { provider: 'pi' }, startConversation: { busy: true, run: () => assert.fail('already creating') } });
+  assert.equal(busy.find('New conversation · Original').props.disabled, true);
+});
 
 test('project appearance saves once and cancel does not write a draft', async () => {
   const h = harness(); h.open(); h.setName('Cancelled'); h.find('Close project settings').props.onPress(); h.render();

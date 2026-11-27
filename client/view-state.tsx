@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSettings } from '@getpaseo/plugin/client';
 import { viewState } from '../shared/settings';
+import type { SidebarProvider } from './provider-conversations';
 
-type State = { open: Record<string, boolean>; showAll: string[]; activeTab: string | null; titleLines: number | null };
+type State = { open: Record<string, boolean>; showAll: string[]; activeTab: string | null; providerTab?: SidebarProvider; titleLines: number | null };
 const empty: State = { open: {}, showAll: [], activeTab: null, titleLines: null };
 interface ViewApi {
   isOpen(key: string, fallback: boolean): boolean;
@@ -13,6 +14,8 @@ interface ViewApi {
   setShowAll(key: string, value: boolean): void;
   activeTab: string | null;
   setActiveTab(id: string | null): void;
+  providerTab?: SidebarProvider;
+  setProviderTab(provider: SidebarProvider): void;
   titleLines: number | null;
   setTitleLines(lines: number): void;
   collapsed: boolean;
@@ -51,6 +54,8 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
     setShowAll: (key, show) => update(value => ({ ...value, showAll: show ? [...new Set([...value.showAll, key])] : value.showAll.filter(item => item !== key) })),
     activeTab: current.activeTab,
     setActiveTab: id => update(value => ({ ...value, activeTab: id })),
+    providerTab: current.providerTab,
+    setProviderTab: providerTab => update(value => ({ ...value, providerTab })),
     titleLines: current.titleLines,
     setTitleLines: lines => update(value => ({ ...value, titleLines: lines })),
     collapsed,

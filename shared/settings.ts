@@ -57,6 +57,7 @@ export const viewState = defineSettings({
     open: z.record(z.string(), z.boolean()).default({}),
     showAll: z.array(z.string()).default([]),
     activeTab: z.string().nullable().default(null),
+    providerTab: z.enum(['pi-chat', 'pi']).optional(),
     titleLines: z.number().int().min(1).max(2).nullable().default(null),
   }),
 });
@@ -65,6 +66,11 @@ export const viewState = defineSettings({
 export const pinnedConversations = defineSettings({
   id: 'pinned-conversations', scope: 'host', version: 1,
   schema: z.object({ items: z.array(z.object({ hostId: z.string(), agentId: z.string() })).default([]) }),
+});
+
+export const providerSidebarSettings = defineSettings({
+  id: 'provider-sidebar', scope: 'host', version: 1,
+  schema: z.object({ chatWorkspace: z.object({ hostId: z.string().min(1), workspaceId: z.string().min(1) }).nullable().default(null) }),
 });
 
 export const sidebarTabs = defineSettings({

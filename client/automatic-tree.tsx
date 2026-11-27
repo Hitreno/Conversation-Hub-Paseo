@@ -61,7 +61,7 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
   return destination && (destination.groupId !== null || destination.projectKey) ? <ConversationDropTarget destination={destination} view={view} activate={() => setOpen(true)}>{branch}</ConversationDropTarget> : branch;
 }
 function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded = new Set<string>() }: { children?: ReactNode; excluded?: Set<string>; reference: WorkspaceRef; workspaceKeys: Set<string>; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
-  const { options, unfiledOrder, foldersForHost } = useConversationView();
+  const { options, unfiledOrder, foldersForHost, startConversation } = useConversationView();
   const workspace = useWorkspace(reference);
   const settings = useSettings(projectAppearance);
   const [editing, setEditing] = useState(false);
@@ -84,7 +84,7 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   const timeField = options.sortBy === 'activity' ? 'lastActivityAt' : options.sortBy === 'created' ? 'createdAt' : null;
   const timeGroups = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: a => !!timeField && inProject(a) && matchesConversation(a, options), groupBy: a => timeBucket(timeField ? a[timeField] : null) });
   const bucketOf = new Map(timeGroups.flatMap(group => group.items.map(item => [item.key, group.key as TimeBucket] as const)));
-  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && ((workspaceKeys.has(agent.workspace.key) && !excluded.has(`${agent.hostId}:${agent.id}`)) || !!projectFolder && containsMember(projectFolder.agentIds, reference.hostId, agent.hostId, agent.id)) && !quietSubtask(agent), groupBy: agent => conversationState(agent) });
+  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => inProject(agent) && (!options.provider || matchesConversation(agent, options)) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent), groupBy: agent => conversationState(agent) });
   const projectStatus = aggregateStates(agentStates.map(group => group.key));
   const key = workspace?.project.key;
   const appearance = settings.status === 'ready' && key ? settings.values.projects[key] : undefined;
@@ -104,10 +104,14 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
     finally { pending.current = false; setSaving(false); }
   }
   const edit = () => { editorRevision.current = settings.status === 'ready' ? settings.revision : undefined; setName(appearance?.name || ''); setIcon(appearance?.icon || 'project'); setColor(appearance?.color || ''); setImage(appearance?.image); setError(null); setIconPicker(false); setIconSearch(''); setEditing(true); };
-  // Paseo starts a conversation by creating a workspace in the project (local or worktree).
-  const newConversation = () => { if (workspace) view.navigation.openProject(workspace.project); };
-  const actionSize = { width: view.layout.compact ? 40 : 28, height: view.layout.compact ? 40 : 28, borderRadius: 6, flexShrink: 0, alignItems: 'center', justifyContent: 'center' } as const;
-  const stateKey = `project:${key ?? reference.key}`;
+  const canCreate = !!workspace && !startConversation?.busy;
+  const newConversation = () => {
+    if (!workspace || !canCreate) return;
+    if (startConversation) startConversation.run(reference);
+    else view.navigation.openProject(workspace.project);
+  };
+  const actionSize = { width: view.layout.compact ? 44 : 28, height: view.layout.compact ? 44 : 28, borderRadius: 6, flexShrink: 0, alignItems: 'center', justifyContent: 'center' } as const;
+  const stateKey = `${options.provider ? `provider:${options.provider}:` : ''}project:${key ?? reference.key}`;
   const viewState = useViewState();
   const showAll = viewState?.showAll(stateKey) ?? false;
   const tile = workspace && !appearance?.image && (!appearance?.icon || appearance.icon === 'project') ? { ...projectTile(reference.hostId, workspace.projectRootPath, title), ...(appearance?.color ? { color: appearance.color } : {}) } : undefined;
@@ -119,7 +123,7 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, excluded
   const shown = showAll || searching ? agents : agents.filter((agent, index) => index < limit || agent.key === view.active?.agent?.key || agent.key === activeParentKey);
   if (searching && !agents.length && (!children || (Array.isArray(children) && !children.length))) return null;
   return <View style={{ minWidth: 0 }}>
-    <Branch stateKey={stateKey} tile={tile} count={agents.length} menuActions={workspace ? [{ id: 'new', label: t('New conversation'), onSelect: newConversation }] : []} folderGroup={key ? projectFolder ?? { id: `project:${key}`, projectKey: key, name: title.slice(0, 60), agentIds: [] } : undefined} destination={key ? { hostId: reference.hostId, groupId: projectFolder?.id ?? null, projectKey: key, projectTitle: title } : undefined} title={title} hoverAction actionOpen={editing} state={projectStatus.state} hasUpdates={projectStatus.hasUpdates} icon={appearance?.icon || 'project'} color={appearance?.color} image={appearance?.image} onEdit={settings.status === 'ready' ? edit : undefined} view={view} action={<Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`${t('New conversation')} · ${title}`} disabled={!workspace} onPress={newConversation} style={actionSize}><Glyph name="plus" size={15} color={c.foregroundMuted} /></Pressable>} editor={<Modal transparent visible={editing} animationType="fade" onRequestClose={() => { if (!saving) setEditing(false); }}>
+    <Branch stateKey={stateKey} tile={tile} count={agents.length} menuActions={workspace ? [{ id: 'new', label: t('New conversation'), disabled: !canCreate, onSelect: newConversation }] : []} folderGroup={!startConversation && key ? projectFolder ?? { id: `project:${key}`, projectKey: key, name: title.slice(0, 60), agentIds: [] } : undefined} destination={!startConversation && key ? { hostId: reference.hostId, groupId: projectFolder?.id ?? null, projectKey: key, projectTitle: title } : undefined} title={title} hoverAction={!startConversation} actionOpen={editing} state={projectStatus.state} hasUpdates={projectStatus.hasUpdates} icon={appearance?.icon || 'project'} color={appearance?.color} image={appearance?.image} onEdit={settings.status === 'ready' ? edit : undefined} view={view} action={<Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`${t('New conversation')} · ${title}`} disabled={!canCreate} onPress={newConversation} style={actionSize}><Glyph name="plus" size={15} color={c.foregroundMuted} /></Pressable>} editor={<Modal transparent visible={editing} animationType="fade" onRequestClose={() => { if (!saving) setEditing(false); }}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.35)' }} {...{ onKeyDown: (event: { key: string; stopPropagation(): void }) => { if (event.key === 'Escape' && !saving) { event.stopPropagation(); setEditing(false); } } }}>
       <NativePressable accessibilityLabel={t("Dismiss project appearance")} disabled={saving} onPress={()=>setEditing(false)} style={{position:'absolute',top:0,bottom:0,left:0,right:0}} />
       <View role="dialog" accessibilityLabel={t("Project appearance")} accessibilityViewIsModal style={{ width: '100%', maxWidth: 420, maxHeight: '90%', borderRadius: 10, backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, padding: 16 }}>
@@ -170,11 +174,17 @@ function withTimeLabels(rows: readonly AgentRef[], bucketOf: ReadonlyMap<string,
     return [...heading, row(agent)];
   });
 }
-function Projects({ hosts, view, row, excluded = new Set<string>() }: { excluded?: Set<string>; hosts: string[]; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
+export function Projects({ hosts, view, row, hiddenWorkspaceKey, excluded = new Set<string>() }: { hiddenWorkspaceKey?: string; excluded?: Set<string>; hosts: string[]; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
   const { options, foldersForHost } = useConversationView();
-  const tabWorkspaces = useAgents({ hosts, where: agent => !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
+  const tabWorkspaces = useAgents({ hosts, where: agent => options.provider ? matchesConversation(agent, options) : !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
   const tabWorkspaceKeys = new Set(tabWorkspaces.map(group=>group.key));
-  const projects = useSteadyList(useWorkspaces({ hosts, where: workspace => (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)), groupBy: w => ({ key: w.project.key, title: w.projectDisplayName }) }));
+  // Show a project only if this tab has sessions in it, but prefer its root workspace for new sessions.
+  const projects = useSteadyList(useWorkspaces({
+    hosts,
+    where: workspace => workspace.ref.key !== hiddenWorkspaceKey && (!options.provider || (!workspace.background && !workspace.archivingAt)) && (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)),
+    ...(options.provider ? { orderBy: (a, b) => Number(b.directory === b.projectRootPath) - Number(a.directory === a.projectRootPath) || (b.lastPromptAt ?? '').localeCompare(a.lastPromptAt ?? '') } : {}),
+    groupBy: w => ({ key: w.project.key, title: w.projectDisplayName }),
+  }).filter(project => !options.provider || project.items.some(workspace => tabWorkspaceKeys.has(workspace.key))));
   if (!projects.length) return <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 12 }}>{t('No projects')}</Text>;
   return <>{projects.map(p => p.items[0] && !foldersForHost(p.items[0].hostId).some(group => group.projectKey === p.key) && <ProjectBranch key={p.key} reference={p.items[0]} workspaceKeys={new Set(p.items.map(w => w.key))} view={view} row={row} excluded={excluded} />)}</>;
 }

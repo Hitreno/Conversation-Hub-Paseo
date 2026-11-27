@@ -22,6 +22,14 @@ test('status filters combine with case-insensitive title search',()=>{
 
 test('background helper agents never show as conversations',()=>{const base={id:'x',hostId:'h',title:'Codex run',status:'idle',createdAt:'',lastActivityAt:'',requiresAttention:false,attentionReason:null};assert.equal(matchesConversation({...base,background:true},defaults),false);assert.equal(matchesConversation(base,defaults),true);});
 
+test('provider tabs use exact provider IDs and unscoped sections can see both',()=>{
+ const chat={...a,provider:'pi-chat'},work={...b,provider:'pi'},other={...a,provider:'codex'};
+ const list=[chat,work,other];
+ assert.deepEqual(list.filter(item=>matchesConversation(item,{...defaults,provider:'pi-chat'})),[chat]);
+ assert.deepEqual(list.filter(item=>matchesConversation(item,{...defaults,provider:'pi'})),[work]);
+ assert.deepEqual(list.filter(item=>matchesConversation(item,defaults)),list);
+});
+
 test('subtasks fold under a listed parent but search and status filters still find them',()=>{
  const child={...agent('c','Go-live checklist','2026-01-03','2026-02-03','closed',true,'finished'),parentAgent:{key:'local:p'}};
  const parents=new Set(['local:p']);
@@ -33,7 +41,7 @@ test('subtasks fold under a listed parent but search and status filters still fi
 
 test('a pinned conversation stays in its original folder and project lists as well as pinned',()=>{
  const item=agent('x','Release plan','2026-01-03','2026-02-03','closed',false,null);
- const pinned=new Set([item.hostId+':'+item.id]);
+ const pinned=new Set([`${item.hostId}:${item.id}`]);
  assert.equal(matchesConversation(item,{...defaults,pinned}),true);
  assert.equal(matchesConversation(item,{...defaults,pinned,search:'release'}),true);
  assert.equal(matchesConversation(item,{...defaults,pinned:new Set()}),true);
