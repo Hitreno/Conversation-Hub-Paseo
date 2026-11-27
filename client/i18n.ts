@@ -4,9 +4,9 @@ import { ru } from './ru';
 import { defineTranslations, useTranslation } from '@getpaseo/plugin/client';
 
 export const messages = defineTranslations({ resources: {
-  en: { viewTitle: 'Conversation Hub', viewDescription: 'Projects and folders with their conversations listed below', settingsTitle: 'Conversation Hub · Appearance', providerViewTitle: 'Chats / Work', providerViewDescription: 'Separate Chat and Pi sessions, with shared activity', providerSettingsTitle: 'Conversation Hub · Chats / Work' },
-  ru: { viewTitle: 'Conversation Hub', viewDescription: 'Чаты, сгруппированные по папкам и проектам', settingsTitle: 'Conversation Hub · Оформление', providerViewTitle: 'Чаты / Работа', providerViewDescription: 'Раздельные сессии Chat и Pi с общим блоком активности', providerSettingsTitle: 'Conversation Hub · Чаты / Работа' },
-  'zh-CN': { viewTitle: 'Conversation Hub', viewDescription: '按项目和文件夹竖排列出对话' },
+  en: { newChat: 'New Chat', viewTitle: 'Conversation Hub', viewDescription: 'Projects and folders with their conversations listed below', settingsTitle: 'Conversation Hub · Appearance', providerViewTitle: 'Chats / Work', providerViewDescription: 'Separate Chat and Pi sessions, with shared activity', providerSettingsTitle: 'Conversation Hub · Chats / Work' },
+  ru: { newChat: 'Новый чат', viewTitle: 'Conversation Hub', viewDescription: 'Чаты, сгруппированные по папкам и проектам', settingsTitle: 'Conversation Hub · Оформление', providerViewTitle: 'Чаты / Работа', providerViewDescription: 'Раздельные сессии Chat и Pi с общим блоком активности', providerSettingsTitle: 'Conversation Hub · Чаты / Работа' },
+  'zh-CN': { newChat: '新建对话', viewTitle: 'Conversation Hub', viewDescription: '按项目和文件夹竖排列出对话' },
 } });
 
 // English source text is the key, so untranslated strings fall back to English unchanged.

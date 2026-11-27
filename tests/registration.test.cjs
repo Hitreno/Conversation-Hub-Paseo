@@ -2,11 +2,12 @@ const {test}=require('node:test');const assert=require('node:assert/strict'),fs=
 test('keeps the existing sidebar and registers a separate provider sidebar with its own settings',async()=>{
  const code=ts.transpileModule(fs.readFileSync(require.resolve('../index.client.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const mod={exports:{}},registrations=[],removed=[];
- const imports={'react/jsx-runtime':{jsx:(type,props)=>({type,props})},'./client/i18n':{messages:{message:k=>k}},'./client/sidebar':{SidebarWithTabs:'Sidebar'},'./client/provider-sidebar':{ProviderSidebar:'ProviderSidebar',ProviderSidebarSettings:'ProviderSettings'},'./client/settings-screen':{AppearanceSettings:'Settings',ConversationHubIcon:'BrandIcon'},'./client/density':{ViewActionsContext:{Provider:'Provider'}}};
+ const imports={'react/jsx-runtime':{jsx:(type,props)=>({type,props})},'./client/i18n':{messages:{message:k=>k}},'./client/sidebar':{SidebarWithTabs:'Sidebar'},'./client/provider-sidebar':{ProviderSidebar:'ProviderSidebar',ProviderSidebarSettings:'ProviderSettings'},'./client/settings-screen':{AppearanceSettings:'Settings',ConversationHubIcon:'BrandIcon'},'./client/new-chat-pill':{addNewChatPill:(client,openSettings)=>{client.openNewChatSettings=openSettings;return()=>removed.push('new-chat-pill')}},'./client/density':{ViewActionsContext:{Provider:'Provider'}}};
  new Function('require','exports',code)(n=>{assert.ok(n in imports,n);return imports[n]},mod.exports);
  const add=contribution=>{registrations.push(contribution);return()=>removed.push(contribution.id)};
  const opened=[];
- const cleanup=mod.exports.default({addSettingsScreen:add,addSidebarView:add,openSettings:id=>opened.push(id)});
+ const client={addSettingsScreen:add,addSidebarView:add,openSettings:id=>opened.push(id)};
+ const cleanup=mod.exports.default(client);
  const ids=['appearance','folders','provider-sidebar','provider-sidebar'];
  assert.deepEqual(registrations.map(x=>x.id),ids);
  assert.equal(registrations[0].icon,'BrandIcon');
@@ -15,6 +16,7 @@ test('keeps the existing sidebar and registers a separate provider sidebar with 
  const providerView=registrations[3].Component({});
  assert.equal(providerView.type,'ProviderSidebar');
  providerView.props.openSettings();
- assert.deepEqual(opened,['provider-sidebar']);
- await cleanup();assert.deepEqual(removed,ids);
+ client.openNewChatSettings();
+ assert.deepEqual(opened,['provider-sidebar','provider-sidebar']);
+ await cleanup();assert.deepEqual(removed,[...ids,'new-chat-pill']);
 });

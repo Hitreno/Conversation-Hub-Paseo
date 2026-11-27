@@ -8,7 +8,7 @@ import { Animated } from 'react-native';
 export type MenuPoint = PopoverAnchor;
 export interface MenuAction { id: string; label: string; disabled?: boolean; danger?: boolean; onSelect(): void }
 /** Public plugin APIs have no arbitrary-row context menu; all colors come from the current host theme. */
-export function ContextMenu({ anchor, actions, close, view }: { anchor: MenuPoint | null; actions: readonly MenuAction[]; close(): void; view: PluginSidebarViewProps }) {
+export function ContextMenu({ anchor, title, actions, close, view }: { anchor: MenuPoint | null; title?: string; actions: readonly MenuAction[]; close(): void; view: PluginSidebarViewProps }) {
   const { width, height } = useWindowDimensions();
   const refs = useRef<Array<View | null>>([]);
   const index = useRef(0);
@@ -26,7 +26,7 @@ export function ContextMenu({ anchor, actions, close, view }: { anchor: MenuPoin
   const c = view.theme.colors;
   const rowHeight = view.layout.compact ? 44 : 32;
   const menuWidth = Math.min(208, width - 16);
-  const menuHeight = actions.length * rowHeight + 10;
+  const menuHeight = actions.length * rowHeight + (title ? 30 : 0) + 10;
   const position = popoverPosition(anchor, { width, height }, { width: menuWidth, height: menuHeight });
   function keyboard(event: { key: string; preventDefault(): void; stopPropagation(): void }) {
     if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); close(); return; }
@@ -40,6 +40,7 @@ export function ContextMenu({ anchor, actions, close, view }: { anchor: MenuPoin
     <View style={{ flex: 1 }} {...{ onKeyDown: keyboard }}>
       <Pressable accessibilityLabel={t("Dismiss context menu")} onPress={close} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       <Animated.View accessibilityRole="menu" accessibilityLabel={t("Row actions")} style={{ position: 'absolute', ...position, padding: 4, borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, opacity: progress, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8, elevation: 4 }}>
+        {title ? <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 30, paddingHorizontal: 10 }}>{title}</Text> : null}
         <ScrollView keyboardShouldPersistTaps="handled">{actions.map((action, i) => <FeedbackPressable key={action.id} theme={view.theme} hoverBackground={c.surface2} focusRef={node => { refs.current[i] = node; }} accessibilityRole="menuitem" accessibilityLabel={action.label} disabled={action.disabled} onFocus={() => { index.current = i; }} onPress={() => { close(); action.onSelect(); }} style={{ minHeight: rowHeight, justifyContent: 'center', paddingHorizontal: 10, opacity: action.disabled ? 0.4 : 1 }}>
           <Text style={{ color: action.danger ? c.statusDanger : c.foreground, fontSize: 13 }}>{action.label}</Text>
         </FeedbackPressable>)}</ScrollView>

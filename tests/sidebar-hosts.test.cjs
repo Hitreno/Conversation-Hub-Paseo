@@ -249,10 +249,10 @@ test('a pinned conversation has both a pinned shortcut and its original folder r
  const menus=h.nodes().filter(n=>n.type==='FolderActions');assert.equal(menus.filter(n=>n.props.requestedAnchor).length,1);const active=menus.find(n=>n.props.requestedAnchor);assert.equal(active.props.group.id,'child');assert.deepEqual(active.props.requestedAnchor,{x:145,y:220});assert.equal(prevented,1);assert.equal(stopped,1);assert.equal(JSON.stringify(h.owner.values),before);assert.equal(h.find('Folder 原有分组').props.accessibilityState.expanded,true);active.props.onMenuClose();h.render();assert.ok(h.nodes().filter(n=>n.type==='FolderActions').every(n=>!n.props.requestedAnchor));
  });
 
-test('Recent is below pinned shortcuts, can be hidden and its limit persists separately from conversation sorting',async()=>{
+test('In progress is above pinned shortcuts and Recent; Recent visibility and limit are configurable',async()=>{
  const h=harness([localChat()]);await new Promise(r=>setImmediate(r));h.render();
  const sections=()=>h.nodes().filter(n=>typeof n.type==='function'&&['PinnedSection','RecentSection','ActiveSection'].includes(n.type.name));
- assert.deepEqual(sections().map(n=>n.type.name),['PinnedSection','RecentSection','ActiveSection']);
+ assert.deepEqual(sections().map(n=>n.type.name),['ActiveSection','PinnedSection','RecentSection']);
  const menu=()=>h.nodes().find(n=>n.type==='DropdownMenu').props.items;
  menu().find(i=>i.id==='recent').items.find(i=>i.id==='5').onSelect();await new Promise(r=>setImmediate(r));h.render();
  assert.equal(h.prefs.values.recentLimit,5);assert.equal(sections().find(n=>n.type.name==='RecentSection').props.limit,5);

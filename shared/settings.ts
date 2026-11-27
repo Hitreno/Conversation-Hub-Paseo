@@ -68,9 +68,21 @@ export const pinnedConversations = defineSettings({
   schema: z.object({ items: z.array(z.object({ hostId: z.string(), agentId: z.string() })).default([]) }),
 });
 
+const newChatWorkspace = z.object({ hostId: z.string().min(1), workspaceId: z.string().min(1) }).nullable().default(null);
+
+const newChatProject = z.object({ hostId: z.string().min(1), projectId: z.string().min(1) }).nullable().optional();
+
 export const providerSidebarSettings = defineSettings({
   id: 'provider-sidebar', scope: 'host', version: 1,
-  schema: z.object({ chatWorkspace: z.object({ hostId: z.string().min(1), workspaceId: z.string().min(1) }).nullable().default(null) }),
+  schema: z.object({
+    chatProject: newChatProject,
+    workProject: newChatProject,
+    // Legacy targets are read only when no explicit project choice has been saved.
+    chatWorkspace: newChatWorkspace,
+    workWorkspace: newChatWorkspace,
+    projectPlusAction: z.enum(['new-workspace', 'new-tab']).default('new-workspace'),
+    archivedProjectKeys: z.array(z.string().min(1)).default([]),
+  }),
 });
 
 export const sidebarTabs = defineSettings({

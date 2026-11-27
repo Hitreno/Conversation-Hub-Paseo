@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginSidebarViewProps } from '@getpaseo/plug
 import { SidebarWithTabs } from './client/sidebar';
 import { ProviderSidebar, ProviderSidebarSettings } from './client/provider-sidebar';
 import { messages } from './client/i18n';
+import { addNewChatPill } from './client/new-chat-pill';
 import { AppearanceSettings, ConversationHubIcon } from './client/settings-screen';
 import { ViewActionsContext } from './client/density';
 export default function contribute(client: PluginClientContext) {
@@ -18,6 +19,7 @@ export default function contribute(client: PluginClientContext) {
     client.addSidebarView({ id: 'folders', title: messages.message('viewTitle'), description: messages.message('viewDescription'), Component: SidebarView }),
     client.addSettingsScreen({ id: 'provider-sidebar', title: messages.message('providerSettingsTitle'), icon: ConversationHubIcon, Component: ProviderSidebarSettings }),
     client.addSidebarView({ id: 'provider-sidebar', title: messages.message('providerViewTitle'), description: messages.message('providerViewDescription'), Component: ProviderView }),
+    addNewChatPill(client, openProviderSettings),
   ];
   return async () => { for (const dispose of cleanup) await dispose(); };
 }

@@ -26,15 +26,17 @@ export function AppearancePreview({ values, theme, compact = false, display = di
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
   const [subtasks, setSubtasks] = useState(false);
   const templates = ['Fix notifications', 'Plan the next release', 'Review the design and accessibility of the conversation sidebar', 'Write documentation'];
+  const statuses = ['running', 'permission', 'error'] as const;
+  const folderIds = ['work', 'design', 'personal'];
   const chats: DemoChat[] = Array.from({ length: 34 }, (_, index) => ({
     id: `preview-${index}`, hostId: index % 3 === 2 ? 'remote' : 'local',
     title: t(templates[index % templates.length]) + (index > 3 ? ` · ${index + 1}` : ''),
-    status: index === 0 ? 'running' : index === 1 ? 'permission' : index === 2 ? 'error' : 'idle',
+    status: statuses[index] ?? 'idle',
     requiresAttention: index === 1 || index === 2 || index === 3,
     attentionReason: index === 2 ? 'error' : null,
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
     lastActivityAt: new Date(Date.UTC(2026, 0, 2, 0, 34 - index)).toISOString(),
-    folder: index % 3 === 0 ? 'work' : index % 3 === 1 ? 'design' : 'personal',
+    folder: folderIds[index % folderIds.length],
     project: index % 2 === 0 ? 'Paseo' : 'Website', backgroundWorkspace: index === 4, minutes: index * 5,
   }));
   const options = { sortBy: display.sortBy, sortDirection: display.sortDirection, filter: display.filter, search: query };
@@ -117,9 +119,9 @@ export function AppearancePreview({ values, theme, compact = false, display = di
       </View>
       <ScrollView nestedScrollEnabled style={{ maxHeight: compact ? 480 : 540 }} contentContainerStyle={{ paddingBottom: 8 }}>
         {!query.trim() && <>
+          {section('progress', t('In progress'), progress, 'conversations')}
           {values.showPinned && section('pins', t('Pinned'), pins, 'star')}
           {display.showRecent && section('recent', t('Recent'), recent, 'clock')}
-          {section('progress', t('In progress'), progress, 'conversations')}
         </>}
         {display.grouping === 'manual' && <>{heading('pinned-folders', t('Pinned folders'), 1, 'star')}{!folded['pinned-folders'] && folder(groups[0], true)}</>}
         {display.grouping === 'manual' ? ordered.filter(group => !group.parentId).map(group => folder(group)) : automaticGroups()}

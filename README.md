@@ -54,7 +54,11 @@ paseo plugin add git:web-ant/Conversation-Hub-Paseo
 
 Select **Conversation Hub** in **Settings → Sidebar → Sidebar view** on each device. Open **Settings → Plugins → Conversation Hub** for appearance, language, automatic assignment, and the full description.
 
-For provider-based tabs, select **Chats / Work** as the sidebar view. Chats uses `pi-chat` and Work uses `pi`. Pins, projects, and recent conversations follow the selected provider; **In progress** is shared, and conversations listed there are not repeated in Recent. The **+** on a project adds a conversation to an existing workspace in that project. On Chats, **New Chat** uses the workspace chosen in **Settings → Plugins → Conversation Hub · Chats / Work**. That workspace is omitted from Projects on Chats.
+For provider-based tabs, select **Chats / Work** as the sidebar view. Chats uses `pi-chat` and Work uses `pi`. Pins, projects, and recent conversations follow the selected provider; **In progress** is shared, and conversations listed there are not repeated in Recent. The **+** on a project creates a conversation for the selected provider in a separate workspace by default, without creating a Git worktree. Change **Project + action** in **Settings → Plugins → Conversation Hub · Chats / Work** to open a tab in the existing workspace instead. This setting applies to both tabs. On either tab, **New Chat** creates a separate workspace and conversation in the root directory of that tab’s default project. Set each project separately in **Settings → Plugins → Conversation Hub · Chats / Work**. On Chats, only conversations from the default project appear in Recent, and the project is omitted from Projects. On Work, the default project is listed like any other project.
+
+On iOS and Android, the **New Chat** button above the message field does the same thing without opening the sidebar.
+
+Use **Archive project** in a project’s menu to move it to the collapsible **Archived projects** section on both tabs. **Restore project** moves it back. Archiving affects only the project list, not conversations, files, running agents, pins, Recent, or In progress.
 
 The runtime ID is **`conversation-hub`** and the display name is **Conversation Hub**. Version 0.3.1 uses the new ID for fresh installations.
 
