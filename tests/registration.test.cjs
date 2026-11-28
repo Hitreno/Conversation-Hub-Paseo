@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict'),fs=
 test('keeps the existing sidebar and registers a separate provider sidebar with its own settings',async()=>{
  const code=ts.transpileModule(fs.readFileSync(require.resolve('../index.client.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const mod={exports:{}},registrations=[],removed=[];
- const imports={'react/jsx-runtime':{jsx:(type,props)=>({type,props})},'./client/i18n':{messages:{message:k=>k}},'./client/sidebar':{SidebarWithTabs:'Sidebar'},'./client/provider-sidebar':{ProviderSidebar:'ProviderSidebar',ProviderSidebarSettings:'ProviderSettings'},'./client/settings-screen':{AppearanceSettings:'Settings',ConversationHubIcon:'BrandIcon'},'./client/new-chat-pill':{addNewChatPill:(client,openSettings)=>{client.openNewChatSettings=openSettings;return()=>removed.push('new-chat-pill')}},'./client/density':{ViewActionsContext:{Provider:'Provider'}}};
+ const imports={'react/jsx-runtime':{jsx:(type,props)=>({type,props})},'./client/i18n':{messages:{message:k=>k}},'./client/sidebar':{SidebarWithTabs:'Sidebar'},'./client/provider-sidebar':{ProviderSidebar:'ProviderSidebar',ProviderSidebarSettings:'ProviderSettings'},'./client/settings-screen':{AppearanceSettings:'Settings',ConversationHubIcon:'BrandIcon'},'./client/new-chat-pill':{addNewChatPill:(client,openSettings)=>{client.openNewChatSettings=openSettings;return()=>removed.push('new-chat-pill')}},'./client/density':{ViewActionsContext:{Provider:'Provider'}},'./client/pending-permissions':{SidebarPermissions:'SidebarPermissions'}};
  new Function('require','exports',code)(n=>{assert.ok(n in imports,n);return imports[n]},mod.exports);
  const add=contribution=>{registrations.push(contribution);return()=>removed.push(contribution.id)};
  const opened=[];
@@ -11,9 +11,13 @@ test('keeps the existing sidebar and registers a separate provider sidebar with 
  const ids=['appearance','folders','provider-sidebar','provider-sidebar'];
  assert.deepEqual(registrations.map(x=>x.id),ids);
  assert.equal(registrations[0].icon,'BrandIcon');
- assert.equal(registrations[1].Component({}).props.children.type,'Sidebar');
+ const folderView=registrations[1].Component({}).props.children;
+ assert.equal(folderView.type,'SidebarPermissions');
+ assert.equal(folderView.props.children.type,'Sidebar');
  assert.equal(registrations[2].Component,'ProviderSettings');
- const providerView=registrations[3].Component({});
+ const providerRoot=registrations[3].Component({});
+ assert.equal(providerRoot.type,'SidebarPermissions');
+ const providerView=providerRoot.props.children;
  assert.equal(providerView.type,'ProviderSidebar');
  providerView.props.openSettings();
  client.openNewChatSettings();

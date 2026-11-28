@@ -88,6 +88,8 @@ test('workspace failure refreshes model selection on the next click without retr
   assert.deepEqual(requests.slice(2), [['models', 'pi'], creationRequest(inbox, 'pi/new')]);
 });
 
+const noPendingPermissions = () => 0;
+
 function renderSidebar({ chatProject, workProject, provider = 'pi-chat', configured = true, workWorkspace = { hostId: workTarget.hostId, workspaceId: workTarget.id }, archivedProjectKeys = [], archiveOpen = false, compact = false, projectPlusAction = 'new-workspace' } = {}) {
   const jsx = (type, props) => ({ type, props });
   const { requests, client } = api({ models: [{ id: 'default', isDefault: true }] });
@@ -132,6 +134,7 @@ function renderSidebar({ chatProject, workProject, provider = 'pi-chat', configu
     '../shared/settings': { displayPreferences: 'display', pinnedConversations: 'pins', providerSidebarSettings: 'provider' },
     './automatic-tree': { Projects: 'Projects' },
     './conversation-view': { ConversationViewContext: { Provider: 'ConversationSettings' } },
+    './pending-permissions': { usePermissionCount: () => noPendingPermissions },
     './density': { SidebarDensityProvider: 'Density', useSidebarMetrics: () => ({ showPinned: true, toolbar: 28 }) },
     './i18n': { t: value => value, useAppLanguage() {} },
     './pins': { PinsContext: { Provider: 'PinsSettings' }, pinKey: (host, id) => `${host}:${id}` },

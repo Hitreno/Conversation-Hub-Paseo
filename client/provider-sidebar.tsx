@@ -6,6 +6,7 @@ import { defaultConversationOptions } from '../shared/conversations';
 import { displayPreferences, pinnedConversations, providerSidebarSettings } from '../shared/settings';
 import { Projects } from './automatic-tree';
 import { ConversationViewContext } from './conversation-view';
+import { usePermissionCount } from './pending-permissions';
 import { SidebarDensityProvider, useSidebarMetrics } from './density';
 import { t, useAppLanguage } from './i18n';
 import { pinKey, PinsContext } from './pins';
@@ -62,7 +63,7 @@ function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const c = view.theme.colors;
-  const options = { ...defaultConversationOptions, showCounts: prefs?.showCounts ?? true, loadingColor: prefs?.loadingColor, loadingEffect: prefs?.loadingEffect, provider };
+  const options = { ...defaultConversationOptions, permissionCount: usePermissionCount(), showCounts: prefs?.showCounts ?? true, loadingColor: prefs?.loadingColor, loadingEffect: prefs?.loadingEffect, provider };
   const recentOptions = chat ? { ...options, workspaceKeys: chatProjectWorkspaces.map(workspace => workspace.key) } : options;
   const prefix = `provider:${provider}`;
   const row = (section: string, shortcut = true) => (reference: AgentRef) => <ConversationRow key={`${section}:${reference.key}`} reference={reference} view={view} shortcut={shortcut} moving={false} select={() => {}} detailed={(viewState?.titleLines ?? metrics.titleLines) === 2} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} serverLabel={hosts.length > 1 && prefs?.showServer ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />;

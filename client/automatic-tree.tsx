@@ -14,12 +14,12 @@ import { ConversationDropTarget, type ConversationDestination } from './drag-and
 import { ConversationViewContext, useConversationView } from './conversation-view';
 import { conversationOrder, matchesConversation, defaultConversationOptions, type ConversationOptions } from '../shared/conversations';
 import { ContextMenu, type MenuAction, type MenuPoint } from './context-menu';
-import { memberRef, memberId, containsMember, type Group } from '../shared/model';
+import { memberRef, containsMember, type Group } from '../shared/model';
 import { pickIconImage } from './image-picker';
 import { TextInput } from '@getpaseo/plugin/client/ui';
-import { FeedbackPressable as Pressable, Glyph, Reveal, Disclosure, StatusMark, EntryReveal, ActionRow, BranchIcon, FolderArrival } from './visuals';
+import { FeedbackPressable as Pressable, Glyph, Reveal, Disclosure, StatusMark, ActionRow, BranchIcon, FolderArrival } from './visuals';
 import { projectAppearance } from '../shared/settings';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, View, Image, Modal, ScrollView, Platform, Pressable as NativePressable, type GestureResponderEvent } from 'react-native';
 import { useSettings, useAgents, useWorkspaces, useWorkspace, type AgentRef, type WorkspaceRef, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import type { ReactNode } from 'react';
@@ -69,7 +69,9 @@ function Branch({ stateKey, title, children, view, icon = 'project', tile, actio
       <Disclosure open={open} color={c.foregroundMuted} />{metrics.showFolderIcons && <BranchIcon loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} state={metrics.showFoldedStatus || open ? state : undefined} hasUpdates={(metrics.showFoldedStatus || open) && hasUpdates} open={open} icon={icon} image={image} color={color} tile={tile} theme={view.theme} />}
       <Text selectable={false} numberOfLines={1} style={{ color: c.foreground, fontSize: metrics.text, lineHeight: metrics.line, fontWeight: metrics.boldGroupNames ? '600' : '400', flex: 1, minWidth: 0 }}>{title}</Text>
     </Pressable></ActionRow>;
-  const branchRow = folderGroup && destination ? <FolderDropTarget hostId={destination.hostId} group={folderGroup} view={view} activate={() => setOpen(true)}><DragFolderRow source={folderSource!}>{actionRow}</DragFolderRow></FolderDropTarget> : icon === 'server' && destination ? <FolderDropTarget hostId={destination.hostId} root topLevel={false} view={view} activate={() => setOpen(true)}>{actionRow}</FolderDropTarget> : actionRow;
+  let branchRow = actionRow;
+  if (folderGroup && destination) branchRow = <FolderDropTarget hostId={destination.hostId} group={folderGroup} view={view} activate={() => setOpen(true)}><DragFolderRow source={folderSource!}>{actionRow}</DragFolderRow></FolderDropTarget>;
+  else if (icon === 'server' && destination) branchRow = <FolderDropTarget hostId={destination.hostId} root topLevel={false} view={view} activate={() => setOpen(true)}>{actionRow}</FolderDropTarget>;
   const contents = <View style={{ marginLeft: metrics.indentation, minWidth: 0 }}>{children}</View>;
   const branch = <View style={{ minWidth: 0, maxWidth: '100%', marginBottom: metrics.groupGap }}>
     {destination && destination.groupId === null && !destination.projectKey ? <ConversationDropTarget destination={destination} view={view} activate={() => setOpen(true)}>{branchRow}</ConversationDropTarget> : branchRow}
@@ -100,10 +102,12 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, archiveA
   const inProject = (a: { hostId: string; id: string; workspace: { key: string } }) => (workspaceKeys.has(a.workspace.key) && !excluded.has(`${a.hostId}:${a.id}`)) || !!projectFolder && containsMember(projectFolder.agentIds, reference.hostId, a.hostId, a.id);
   const agents = useSteadyList(useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: a => inProject(a) && matchesConversation(a, options), orderBy: conversationOrder(options, projectFolder?.agentIds ?? unfiledOrder(reference.hostId), reference.hostId) }));
   // Time sections follow the sort field, so each section is one contiguous run of rows.
-  const timeField = options.sortBy === 'activity' ? 'lastActivityAt' : options.sortBy === 'created' ? 'createdAt' : null;
+  let timeField: 'lastActivityAt' | 'createdAt' | null = null;
+  if (options.sortBy === 'activity') timeField = 'lastActivityAt';
+  else if (options.sortBy === 'created') timeField = 'createdAt';
   const timeGroups = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: a => !!timeField && inProject(a) && matchesConversation(a, options), groupBy: a => timeBucket(timeField ? a[timeField] : null) });
   const bucketOf = new Map(timeGroups.flatMap(group => group.items.map(item => [item.key, group.key as TimeBucket] as const)));
-  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => inProject(agent) && (!options.provider || matchesConversation(agent, options)) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent), groupBy: agent => conversationState(agent) });
+  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => inProject(agent) && (!options.provider || matchesConversation(agent, options)) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const projectStatus = aggregateStates(agentStates.map(group => group.key));
   const key = workspace?.project.key;
   const appearance = settings.status === 'ready' && key ? settings.values.projects[key] : undefined;
@@ -238,10 +242,15 @@ function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded
   const { options } = useConversationView();
   const available = !host.status || host.status === 'online';
   const members = groups.flatMap(group => group.agentIds);
-  const states = useAgents({ where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && (agent.hostId === host.serverId || containsMember(members, host.serverId, agent.hostId, agent.id)) && !quietSubtask(agent), groupBy: agent => conversationState(agent) });
+  const states = useAgents({ where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && (agent.hostId === host.serverId || containsMember(members, host.serverId, agent.hostId, agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const hostStatus = aggregateStates(states.map(bucket => bucket.key));
-  return <Branch stateKey={`host:${host.serverId}`} destination={{ hostId: host.serverId, groupId: null }} title={host.label} icon="server" state={!available ? host.status : hostStatus.state} hasUpdates={hostStatus.hasUpdates} view={view} menuActions={[{ id: 'new-folder', label: t('New folder…'), disabled: !available, onSelect: () => {if(available)createFolder(host.serverId)} }]}>
-    {available ? mode === 'server-project' ? <Projects hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} row={row} view={view} excluded={excluded} /> : <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 11 }}>{host.status === 'connecting' ? t('Connecting…') : host.status === 'error' ? t('Connection error') : t('Offline')}</Text>}
+  let connectionLabel = 'Offline';
+  if (host.status === 'connecting') connectionLabel = 'Connecting…';
+  else if (host.status === 'error') connectionLabel = 'Connection error';
+  let content = <Text style={{ color: view.theme.colors.foregroundMuted, padding: 8, fontSize: 11 }}>{t(connectionLabel)}</Text>;
+  if (available) content = mode === 'server-project' ? <Projects hosts={[host.serverId]} view={view} row={row} excluded={excluded} /> : <ServerChats hostId={host.serverId} row={row} view={view} excluded={excluded} />;
+  return <Branch stateKey={`host:${host.serverId}`} destination={{ hostId: host.serverId, groupId: null }} title={host.label} icon="server" state={available ? hostStatus.state : host.status} hasUpdates={hostStatus.hasUpdates} view={view} menuActions={[{ id: 'new-folder', label: t('New folder…'), disabled: !available, onSelect: () => {if(available)createFolder(host.serverId)} }]}>
+    {content}
     {groups.filter(group => !group.parentId).map(group => <RootFolder key={group.id} group={group} groups={groups} hostId={host.serverId} view={view} row={row} folderAction={folderAction} />)}
   </Branch>;
 }
@@ -253,11 +262,11 @@ function FolderConversations({ group, hostId, row }: { group: Group; hostId: str
 function FolderBranch({ group, groups, hostId, view, row, folderAction }: { folderAction?: FolderAction; group: Group; groups: Group[]; hostId: string; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
   const { options } = useConversationView();
   const members = [...group.agentIds, ...groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
-  const agentStates = useAgents({ hosts: [...new Set(members.map(id => memberRef(hostId, id).hostId))], where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && containsMember(members, hostId, agent.hostId, agent.id) && !quietSubtask(agent), groupBy: agent => conversationState(agent) });
+  const agentStates = useAgents({ hosts: [...new Set(members.map(id => memberRef(hostId, id).hostId))], where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && containsMember(members, hostId, agent.hostId, agent.id) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const folderStatus = aggregateStates(agentStates.map(bucket => bucket.key));
   return <FolderArrival fresh={options.freshFolderId === group.id}><Branch stateKey={`folder:${hostId}:${group.id}`} folderGroup={group} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} destination={{ hostId, groupId: group.id }} title={group.name} icon={group.icon || "folder"} color={group.color} view={view} hoverAction action={<FolderAdd hostId={hostId} group={group} view={view} />} menuActions={folderAction ? [
     { id: 'rename', label: t('Rename…'), onSelect: () => folderAction(hostId, group, 'rename') },
-    ...(!group.parentId ? [{ id: 'child', label: t('New subfolder…'), onSelect: () => folderAction(hostId, group, 'child') }] : []),
+    ...(group.parentId ? [] : [{ id: 'child', label: t('New subfolder…'), onSelect: () => folderAction(hostId, group, 'child') }]),
     { id: 'delete', label: t('Delete folder'), danger: true, onSelect: () => folderAction(hostId, group, 'delete') },
   ] : []}>
     {group.agentIds.length ? <FolderConversations group={group} hostId={hostId} row={row} /> : <View style={{ minHeight: view.layout.compact ? 36 : 28, justifyContent: 'center' }}><Text style={{ color: view.theme.colors.foregroundMuted, paddingVertical: 6, paddingLeft: 32, fontSize: 12, lineHeight: 16 }}>{t('Empty')}</Text></View>}
