@@ -1,8 +1,9 @@
-import { getPaseoClient, useHosts, useProjects, useSettings, useWorkspaces, type AgentRef, type PluginSidebarViewProps, type PluginSurfaceProps, type WorkspaceRef } from '@getpaseo/plugin/client';
+import { getPaseoClient, useHosts, useProjects, useRpc, useSettings, useWorkspaces, type AgentRef, type PluginSidebarViewProps, type PluginSurfaceProps, type WorkspaceRef } from '@getpaseo/plugin/client';
 import { SettingsCard, SettingsSection, SettingsSelect } from '@getpaseo/plugin/client/ui';
 import { useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { defaultConversationOptions } from '../shared/conversations';
+import { openWarmChat } from '../shared/warm-chat-rpc';
+import { defaultConversationOptions, isHiddenWarmWorkspace } from '../shared/conversations';
 import { displayPreferences, pinnedConversations, providerSidebarSettings } from '../shared/settings';
 import { Projects } from './automatic-tree';
 import { ConversationViewContext } from './conversation-view';
@@ -10,7 +11,7 @@ import { usePermissionCount } from './pending-permissions';
 import { SidebarDensityProvider, useSidebarMetrics } from './density';
 import { t, useAppLanguage } from './i18n';
 import { pinKey, PinsContext } from './pins';
-import { availableWorkspace, createConversationWorkspace, createWorkspaceConversation, projectValue, useDefaultProject, useNewChatProject, type ConversationTarget } from './provider-conversations';
+import { availableWorkspace, createConversationWorkspace, createWorkspaceConversation, openDefaultConversation, projectValue, useDefaultProject, useNewChatProject, type ConversationTarget } from './provider-conversations';
 import { ActiveSection, ConversationRow, PinnedSection, RecentSection, SectionLabel, useActiveConversations } from './sidebar';
 import { FeedbackPressable, Glyph } from './visuals';
 import { useBranchOpen, useViewState, ViewStateProvider } from './view-state';
@@ -25,6 +26,7 @@ export function ProviderSidebar({ view, openSettings }: { view: PluginSidebarVie
 
 function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps; openSettings(): void }) {
   const viewState = useViewState();
+  const openWarm = useRpc(openWarmChat);
   const provider = viewState?.providerTab ?? 'pi-chat';
   const chat = provider === 'pi-chat';
   const metrics = useSidebarMetrics();
@@ -41,7 +43,7 @@ function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps
   const chatProjectKey = chat ? targetRef?.key : undefined;
   const chatProjectWorkspaces = useWorkspaces({
     hosts: online,
-    where: workspace => chatProjectKey !== undefined && workspace.project.key === chatProjectKey && availableWorkspace(workspace),
+    where: workspace => chatProjectKey !== undefined && workspace.project.key === chatProjectKey && availableWorkspace(workspace) && !isHiddenWarmWorkspace(workspace),
   });
   const pins = useSettings(pinnedConversations);
   const items = pins.status === 'ready' ? pins.values.items : [];
@@ -88,7 +90,7 @@ function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps
     }
   }
 
-  async function start(target: ConversationTarget, existing?: WorkspaceRef) {
+  async function start(target: ConversationTarget, existing?: WorkspaceRef, useWarmSlot = false) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -98,7 +100,9 @@ function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps
       if (existing) {
         view.navigation.openAgent(await createWorkspaceConversation(client, existing, provider));
       } else {
-        view.navigation.openWorkspace(await createConversationWorkspace(client, target, provider));
+        view.navigation.openWorkspace(await (useWarmSlot
+          ? openDefaultConversation(client, target, provider, openWarm)
+          : createConversationWorkspace(client, target, provider)));
       }
     } catch (cause) {
       setError(`${t('Could not create a conversation.')} ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -113,7 +117,7 @@ function ProviderSections({ view, openSettings }: { view: PluginSidebarViewProps
       {tabs.map(tab => <FeedbackPressable key={tab.id} theme={view.theme} accessibilityRole="tab" accessibilityState={{ selected: tab.id === provider }} onPress={() => { viewState?.setProviderTab(tab.id); setError(null); }} style={{ minHeight: view.layout.compact ? 44 : metrics.toolbar, flex: 1, minWidth: 0, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: tab.id === provider ? c.surface2 : c.surface1 }}><Text numberOfLines={1} style={{ color: c.foreground, fontSize: metrics.text, textAlign: 'center' }}>{t(tab.label)}</Text></FeedbackPressable>)}
     </View>
     <FeedbackPressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('New conversation')} accessibilityState={{ busy }} disabled={busy} hitSlop={view.layout.compact ? { top: 4, bottom: 4 } : undefined} onPress={() => {
-      if (targetRef && directory) void start({ hostId: targetRef.hostId, projectId: targetRef.id, directory });
+      if (targetRef && directory) void start({ hostId: targetRef.hostId, projectId: targetRef.id, directory }, undefined, true);
       else if (configured) setError(t('The project for new chats is unavailable. Check its connection or choose another project in settings.'));
       else openSettings();
     }} style={{ alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: view.layout.compact ? 36 : metrics.toolbar, marginHorizontal: metrics.inset, marginVertical: 4, paddingHorizontal: 8, backgroundColor: c.surface1 }}><Glyph name="plus" size={15} color={c.foregroundMuted} /><Text style={{ color: c.foreground, fontSize: metrics.text, fontWeight: '500' }}>{t('New conversation')}</Text></FeedbackPressable>

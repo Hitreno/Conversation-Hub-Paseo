@@ -8,7 +8,7 @@ import { useConversationView } from './conversation-view';
 import { projectAppearance } from '../shared/settings';
 import type { PickerBranch } from '../shared/folder-picker';
 import { Image } from 'react-native';
-import { conversationOrder } from '../shared/conversations';
+import { conversationOrder, isHiddenWarmChat, isHiddenWarmWorkspace } from '../shared/conversations';
 import { containsMember, memberId, type Group } from '../shared/model';
 import { t } from './i18n';
 
@@ -51,8 +51,8 @@ export function FolderAdd({ hostId, group, view }: { hostId: string; group: Grou
   const metrics = useSidebarMetrics();
   const { addConversations, revision, pickerTree = [] } = useConversationView();
   const hosts = useHosts();
-  const workspaces = useWorkspaces({ groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName }) });
-  const buckets = useAgents({ groupBy: agent => agent.workspace.key });
+  const workspaces = useWorkspaces({ where: workspace => !isHiddenWarmWorkspace(workspace), groupBy: workspace => ({ key: workspace.ref.key, title: workspace.title || workspace.name || workspace.projectDisplayName }) });
+  const buckets = useAgents({ where: agent => !isHiddenWarmChat(agent), groupBy: agent => agent.workspace.key });
   const [pickerView, setPickerView] = useState<'current' | 'original'>('current');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState(false);

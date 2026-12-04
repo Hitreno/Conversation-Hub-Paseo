@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Modal, Platform, ScrollView, Text, View, type ViewProps } from 'react-native';
 import { useAgent, useAgents, useHosts, useRpc, useSettings, type AgentRef, type PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { TextInput } from '@getpaseo/plugin/client/ui';
+import { isHiddenWarmChat } from '../shared/conversations';
 import { sidebarTabs } from '../shared/settings';
 import { hostContext } from '../shared/host-context';
 import { memberRef, type Organization } from '../shared/model';
@@ -84,7 +85,7 @@ export function SidebarTabsView({ view, children }: {view:PluginSidebarViewProps
     if(active&&!active.members.some(member=>member.hostId===view.active.agent!.hostId&&member.agentId===view.active.agent!.id))select('all');
   },[view.active.agent?.key,followActiveChat,settings.status]);
   useEffect(()=>{tabScroll.current?.scrollTo({x:Math.max(0,(tabPositions.current[active?.id || 'all'] || 0)-24),animated:false})},[active?.id,state.enabled,state.tabs.length]);
-  const agents=useAgents({where:agent=>!memberSearch.trim()||(agent.title||'Untitled conversation').toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase()),orderBy:'title'});
+  const agents=useAgents({where:agent=>!isHiddenWarmChat(agent)&&(!memberSearch.trim()||(agent.title||'Untitled conversation').toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())),orderBy:'title'});
   const c=view.theme.colors;
   async function save(next:SidebarTabs,revision?:string) {
     if(settings.status!=='ready'||pending.current)return false;

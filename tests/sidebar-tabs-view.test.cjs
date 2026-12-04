@@ -10,6 +10,7 @@ function load(file, imports={}) {
 }
 const organizationModel=load('../shared/model.ts');
 const tabsModel=load('../shared/sidebar-tabs.ts',{'./model':organizationModel});
+const conversations=load('../shared/conversations.ts');
 function harness(active=false) {
  let cursor=0,states=[],tree,scope,controls;
  const effects=[],calls=[];
@@ -20,14 +21,14 @@ function harness(active=false) {
   './density':require('./appearance-fixture.cjs'),react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{Modal:'Modal',ScrollView:'ScrollView',Text:'Text',View:'View'},
   '@getpaseo/plugin/client/ui':{TextInput:'TextInput'},
   '@getpaseo/plugin/client':{useSettings:()=>settings,useRpc:()=>async()=>({hostId:'local'}),useAgents:()=>[],useHosts:()=>[],useAgent:()=>null},
-  '../shared/settings':{sidebarTabs:{}},'../shared/host-context':{hostContext:{}},'../shared/model':organizationModel,'../shared/sidebar-tabs':tabsModel,
+  '../shared/conversations':conversations,'../shared/settings':{sidebarTabs:{}},'../shared/host-context':{hostContext:{}},'../shared/model':organizationModel,'../shared/sidebar-tabs':tabsModel,
   './dropdown-menu':{DropdownMenu:'DropdownMenu'},'./visuals':{FeedbackPressable:'Pressable',Glyph:'Glyph'},'./i18n':{t:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>String(a[i])),timeLabel:s=>s,useAppLanguage(){}},'./view-state':{useViewState:()=>null},
  });
  function render(){cursor=0;tree=mod.SidebarTabsView({view:{theme:{colors:{}},active:{agent:null,workspace:null},layout:{compact:false}},children(next,items){scope=next;controls=items;return jsx('Content',{})}})}
- function nodes(node,out=[]){if(Array.isArray(node))node.forEach(child=>nodes(child,out));else if(node&&typeof node==='object'){out.push(node);nodes(node.props?.children,out)}return out}
+ function nodes(node,out=[]){if(Array.isArray(node)){for(const child of node) nodes(child,out)}else if(node&&typeof node==='object'){out.push(node);nodes(node.props?.children,out)}return out}
  function find(label){return nodes(tree).find(node=>node.props.accessibilityLabel===label)}
  function press(label){const node=find(label);assert.ok(node,label);if(!node.props.disabled)node.props.onPress();render()}
- render();effects.forEach(fn=>fn());
+ render();for(const fn of effects) fn();
  return {settings,calls,render,find,press,scope:()=>scope,controls:()=>controls};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -66,7 +67,7 @@ test('tab surface highlights label and close together and clears hover without l
  const mod=load('../client/sidebar-tabs.tsx',{
   './density':require('./appearance-fixture.cjs'),react:{useState(value){const i=cursor++;if(!(i in states))states[i]=value;return[states[i],next=>states[i]=next]},useEffect(){},useRef:()=>({})},
   'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Animated:{View:'AnimatedView'},Platform:{OS:'web'}},
-  '@getpaseo/plugin/client':{},'@getpaseo/plugin/client/ui':{},'../shared/settings':{},'../shared/host-context':{},'../shared/model':{},'../shared/sidebar-tabs':{},'./dropdown-menu':{},'./visuals':{useMotion:target=>target},'./i18n':{t:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>String(a[i])),timeLabel:s=>s,useAppLanguage(){}},'./view-state':{useViewState:()=>null},
+  '@getpaseo/plugin/client':{},'@getpaseo/plugin/client/ui':{},'../shared/conversations':conversations,'../shared/settings':{},'../shared/host-context':{},'../shared/model':{},'../shared/sidebar-tabs':{},'./dropdown-menu':{},'./visuals':{useMotion:target=>target},'./i18n':{t:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>String(a[i])),timeLabel:s=>s,useAppLanguage(){}},'./view-state':{useViewState:()=>null},
  });
  const view={theme:{colors:{surface1:'hover',surface2:'selected'}}};
  const render=(selected=false,disabled=false)=>{cursor=0;return mod.SidebarTabSurface({selected,disabled,view,limited:true,children:['label','close']})};

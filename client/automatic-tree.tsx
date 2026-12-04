@@ -12,7 +12,7 @@ import { timeBucket, type TimeBucket } from '../shared/activity';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
 import { ConversationDropTarget, type ConversationDestination } from './drag-and-drop';
 import { ConversationViewContext, useConversationView } from './conversation-view';
-import { conversationOrder, matchesConversation, defaultConversationOptions, type ConversationOptions } from '../shared/conversations';
+import { conversationOrder, matchesConversation, isHiddenWarmChat, isHiddenWarmWorkspace, defaultConversationOptions, type ConversationOptions } from '../shared/conversations';
 import { ContextMenu, type MenuAction, type MenuPoint } from './context-menu';
 import { memberRef, containsMember, type Group } from '../shared/model';
 import { pickIconImage } from './image-picker';
@@ -107,7 +107,7 @@ function ProjectBranch({ reference, workspaceKeys, view, row, children, archiveA
   else if (options.sortBy === 'created') timeField = 'createdAt';
   const timeGroups = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: a => !!timeField && inProject(a) && matchesConversation(a, options), groupBy: a => timeBucket(timeField ? a[timeField] : null) });
   const bucketOf = new Map(timeGroups.flatMap(group => group.items.map(item => [item.key, group.key as TimeBucket] as const)));
-  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => inProject(agent) && (!options.provider || matchesConversation(agent, options)) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
+  const agentStates = useAgents({ hosts: [...new Set([reference.hostId, ...memberHosts])], where: agent => !isHiddenWarmChat(agent) && inProject(agent) && (!options.provider || matchesConversation(agent, options)) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const projectStatus = aggregateStates(agentStates.map(group => group.key));
   const key = workspace?.project.key;
   const appearance = settings.status === 'ready' && key ? settings.values.projects[key] : undefined;
@@ -203,12 +203,12 @@ type ProjectArchive = { keys: ReadonlySet<string>; busy: boolean; toggle(key: st
 
 export function Projects({ hosts, view, row, hiddenProjectKey, archive, renderSections, excluded = new Set<string>() }: { archive?: ProjectArchive; renderSections?(projects: ReactNode, archived: ReactNode[]): ReactNode; hiddenProjectKey?: string; excluded?: Set<string>; hosts: string[]; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
   const { options, foldersForHost } = useConversationView();
-  const tabWorkspaces = useAgents({ hosts, where: agent => options.provider ? matchesConversation(agent, options) : !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
+  const tabWorkspaces = useAgents({ hosts, where: agent => !isHiddenWarmChat(agent) && (options.provider ? matchesConversation(agent, options) : !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)), groupBy: agent => agent.workspace.key });
   const tabWorkspaceKeys = new Set(tabWorkspaces.map(group=>group.key));
   // Show a project only if this tab has sessions in it, but prefer its root workspace for new sessions.
   const projects = useSteadyList(useWorkspaces({
     hosts,
-    where: workspace => workspace.project.key !== hiddenProjectKey && (!options.provider || (!workspace.background && !workspace.archivingAt)) && (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)),
+    where: workspace => !isHiddenWarmWorkspace(workspace) && workspace.project.key !== hiddenProjectKey && (!options.provider || (!workspace.background && !workspace.archivingAt)) && (!options.members || tabWorkspaceKeys.has(workspace.ref.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.ref.key)),
     ...(options.provider ? { orderBy: (a, b) => Number(b.directory === b.projectRootPath) - Number(a.directory === a.projectRootPath) || (b.lastPromptAt ?? '').localeCompare(a.lastPromptAt ?? '') } : {}),
     groupBy: w => ({ key: w.project.key, title: w.projectDisplayName }),
   }).filter(project => !options.provider || project.items.some(workspace => tabWorkspaceKeys.has(workspace.key))));
@@ -242,7 +242,7 @@ function HostBranch({ host, mode, view, row, createFolder, groups = [], excluded
   const { options } = useConversationView();
   const available = !host.status || host.status === 'online';
   const members = groups.flatMap(group => group.agentIds);
-  const states = useAgents({ where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && (agent.hostId === host.serverId || containsMember(members, host.serverId, agent.hostId, agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
+  const states = useAgents({ where: agent => !isHiddenWarmChat(agent) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && (agent.hostId === host.serverId || containsMember(members, host.serverId, agent.hostId, agent.id)) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const hostStatus = aggregateStates(states.map(bucket => bucket.key));
   let connectionLabel = 'Offline';
   if (host.status === 'connecting') connectionLabel = 'Connecting…';
@@ -262,7 +262,7 @@ function FolderConversations({ group, hostId, row }: { group: Group; hostId: str
 function FolderBranch({ group, groups, hostId, view, row, folderAction }: { folderAction?: FolderAction; group: Group; groups: Group[]; hostId: string; view: PluginSidebarViewProps; row(ref: AgentRef, groupId: string | null, folderHostId?: string, project?: {key:string;title:string}): ReactNode }) {
   const { options } = useConversationView();
   const members = [...group.agentIds, ...groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
-  const agentStates = useAgents({ hosts: [...new Set(members.map(id => memberRef(hostId, id).hostId))], where: agent => (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && containsMember(members, hostId, agent.hostId, agent.id) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
+  const agentStates = useAgents({ hosts: [...new Set(members.map(id => memberRef(hostId, id).hostId))], where: agent => !isHiddenWarmChat(agent) && (!options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && containsMember(members, hostId, agent.hostId, agent.id) && !quietSubtask(agent, options.permissionCount?.(agent)), groupBy: agent => conversationState(agent, options.permissionCount?.(agent)) });
   const folderStatus = aggregateStates(agentStates.map(bucket => bucket.key));
   return <FolderArrival fresh={options.freshFolderId === group.id}><Branch stateKey={`folder:${hostId}:${group.id}`} folderGroup={group} state={folderStatus.state} hasUpdates={folderStatus.hasUpdates} destination={{ hostId, groupId: group.id }} title={group.name} icon={group.icon || "folder"} color={group.color} view={view} hoverAction action={<FolderAdd hostId={hostId} group={group} view={view} />} menuActions={folderAction ? [
     { id: 'rename', label: t('Rename…'), onSelect: () => folderAction(hostId, group, 'rename') },
@@ -275,7 +275,7 @@ function FolderBranch({ group, groups, hostId, view, row, folderAction }: { fold
 }
 // A placed project keeps the native project row, appearance, status and workspace members.
 function PlacedProject({ group, groups, hostId, view, row, folderAction }: Parameters<typeof FolderBranch>[0]) {
-  const workspaces = useWorkspaces({ hosts: [hostId], where: workspace => workspace.project.key === group.projectKey });
+  const workspaces = useWorkspaces({ hosts: [hostId], where: workspace => !isHiddenWarmWorkspace(workspace) && workspace.project.key === group.projectKey });
   const { options, foldersForHost } = useConversationView();
   const tabWorkspaces = useAgents({ hosts: [hostId], where: agent => !options.members || options.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id), groupBy: agent => agent.workspace.key });
   const visibleWorkspaces = workspaces.filter(workspace => (!options.members || tabWorkspaces.some(bucket => bucket.key === workspace.key)) && (!options.workspaceKeys || options.workspaceKeys.includes(workspace.key)));

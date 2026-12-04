@@ -113,6 +113,7 @@ function renderSidebar({ chatProject, workProject, provider = 'pi-chat', configu
     'react-native': { ScrollView: 'ScrollView', Text: 'Text', View: 'View' },
     '@getpaseo/plugin/client': {
       getPaseoClient(host) { clients.push(host); return client; },
+      useRpc: () => async () => null,
       useHosts: () => [{ serverId: 'remote', status: 'online' }, { serverId: workTarget.hostId, status: 'online' }],
       useWorkspace: (ref, select) => {
         const snapshot = workspaceSnapshots.find(item => item.ref.key === ref?.key);
@@ -130,7 +131,8 @@ function renderSidebar({ chatProject, workProject, provider = 'pi-chat', configu
       useSettings: id => ({ status: 'ready', values: settings[id], revision: 'rev', save: async (...args) => { saved.push(args); return true; } }),
     },
     '@getpaseo/plugin/client/ui': { SettingsSection: 'SettingsSection', SettingsCard: 'SettingsCard', SettingsSelect: 'SettingsSelect' },
-    '../shared/conversations': { defaultConversationOptions: {} },
+    '../shared/conversations': load('../shared/conversations.ts'),
+    '../shared/warm-chat-rpc': { openWarmChat: {} },
     '../shared/settings': { displayPreferences: 'display', pinnedConversations: 'pins', providerSidebarSettings: 'provider' },
     './automatic-tree': { Projects: 'Projects' },
     './conversation-view': { ConversationViewContext: { Provider: 'ConversationSettings' } },

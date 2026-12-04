@@ -1,5 +1,6 @@
 import { useProject, useProjects, useWorkspace } from '@getpaseo/plugin/client';
 import type { AgentRef, WorkspaceRef, getPaseoClient } from '@getpaseo/plugin/client';
+import type { WarmChatRequest, WarmChatResult } from '../shared/warm-chat-rpc';
 
 export type SidebarProvider = 'pi-chat' | 'pi';
 
@@ -14,7 +15,8 @@ export function useDefaultProject(project: DefaultProject, legacy: DefaultWorksp
   const workspace = useWorkspace(project === undefined && legacy
     ? { kind: 'workspace', hostId: legacy.hostId, id: legacy.workspaceId, key: JSON.stringify([legacy.hostId, legacy.workspaceId]) }
     : '', item => item.project);
-  return project !== undefined ? project : workspace ? { hostId: workspace.hostId, projectId: workspace.id } : null;
+  if (project === undefined) return workspace ? { hostId: workspace.hostId, projectId: workspace.id } : null;
+  return project;
 }
 
 export const availableWorkspace = (workspace: { background: boolean; archivingAt: string | null }) => !workspace.background && !workspace.archivingAt;
@@ -76,6 +78,15 @@ export function createConversationWorkspace(paseo: Paseo, target: ConversationTa
     });
     return { kind: 'workspace', hostId: target.hostId, id: workspace.id, key: JSON.stringify([target.hostId, workspace.id]) };
   });
+}
+
+type OpenWarmChat = (input: WarmChatRequest) => Promise<WarmChatResult>;
+
+export async function openDefaultConversation(paseo: Paseo, target: ConversationTarget, provider: SidebarProvider, openWarm: OpenWarmChat): Promise<WorkspaceRef> {
+  const warm = await openWarm({ hostId: target.hostId, projectId: target.projectId, provider }).catch(() => null);
+  return warm
+    ? { kind: 'workspace', hostId: target.hostId, id: warm.workspaceId, key: JSON.stringify([target.hostId, warm.workspaceId]) }
+    : createConversationWorkspace(paseo, target, provider);
 }
 
 export function createWorkspaceConversation(paseo: Paseo, workspace: WorkspaceRef, provider: SidebarProvider): Promise<AgentRef> {

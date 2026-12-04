@@ -1,12 +1,14 @@
 import {
-  getPaseoClient, useHosts, useSettings,
+  getPaseoClient, useHosts, useRpc, useSettings,
   type PluginButtonRegistration, type PluginClientContext, type PluginScreenProps,
 } from '@getpaseo/plugin/client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
-import { providerSidebarSettings, viewState } from '../shared/settings';
+import { providerSidebarSettings } from '../shared/settings';
 import { messages, t, useAppLanguage } from './i18n';
-import { createConversationWorkspace, useNewChatProject } from './provider-conversations';
+import { openWarmChat } from '../shared/warm-chat-rpc';
+import { isHiddenWarmChat } from '../shared/conversations';
+import { openDefaultConversation, useNewChatProject } from './provider-conversations';
 
 const screenId = 'new-chat';
 
@@ -25,9 +27,9 @@ export function addNewChatPill(client: PluginClientContext, openSettings: () => 
     pills.get(id)?.registration.remove();
     pills.delete(id);
   }
-  function register(agent: { id: string; workspaceId?: string | null; archivedAt?: string | null }) {
+  function register(agent: { id: string; workspaceId?: string | null; archivedAt?: string | null; metadata?: Readonly<Record<string, unknown>> }) {
     const { id, workspaceId, archivedAt } = agent;
-    if (!workspaceId || archivedAt) { remove(id); return; }
+    if (!workspaceId || archivedAt || isHiddenWarmChat(agent)) { remove(id); return; }
     if (pills.get(id)?.workspaceId === workspaceId) return;
     remove(id);
     const registration = client.addComposerPill({
@@ -69,20 +71,18 @@ export function addNewChatPill(client: PluginClientContext, openSettings: () => 
 
 function NewChatScreen({ navigation, theme, openSettings }: PluginScreenProps & { openSettings(): void }) {
   useAppLanguage();
-  const device = useSettings(viewState);
+  const openWarm = useRpc(openWarmChat);
   const settings = useSettings(providerSidebarSettings);
-  const provider = (device.status === 'ready' ? device.values.providerTab : undefined) ?? 'pi-chat';
   const values = settings.status === 'ready' ? settings.values : undefined;
-  const chats = provider === 'pi-chat';
   const online = useHosts().filter(host => host.status === 'online').map(host => host.serverId);
   const { ref: project, directory, configured } = useNewChatProject(
-    values?.[chats ? 'chatProject' : 'workProject'], values?.[chats ? 'chatWorkspace' : 'workWorkspace'] ?? null, online,
+    values?.chatProject, values?.chatWorkspace ?? null, online,
   );
   const openWorkspace = navigation?.openWorkspace;
-  const pending = useRef<ReturnType<typeof createConversationWorkspace> | null>(null);
+  const pending = useRef<ReturnType<typeof openDefaultConversation> | null>(null);
   const opened = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const loading = device.status === 'loading' || settings.status === 'loading';
+  const loading = settings.status === 'loading';
   const settingsFailed = !loading && settings.status !== 'ready';
   const hostId = project?.hostId;
   const projectId = project?.id;
@@ -99,7 +99,7 @@ function NewChatScreen({ navigation, theme, openSettings }: PluginScreenProps & 
       }
       if (!hostId || !projectId || !directory) return;
       // Keep one request even when the settings or project snapshots refresh.
-      pending.current = Promise.resolve().then(() => createConversationWorkspace(getPaseoClient(hostId), { hostId, projectId, directory }, provider));
+      pending.current = Promise.resolve().then(() => openDefaultConversation(getPaseoClient(hostId), { hostId, projectId, directory }, 'pi-chat', openWarm));
     }
     let active = true;
     void pending.current.then(ref => {
@@ -110,15 +110,16 @@ function NewChatScreen({ navigation, theme, openSettings }: PluginScreenProps & 
       if (active) setError(`${t('Could not create a conversation.')} ${cause instanceof Error ? cause.message : String(cause)}`);
     });
     return () => { active = false; };
-  }, [loading, settingsFailed, openWorkspace, openSettings, provider, configured, hostId, projectId, directory]);
+  }, [loading, settingsFailed, openWorkspace, openSettings, configured, hostId, projectId, directory, openWarm]);
 
-  const problem = error ?? (unavailable
-    ? t('The project for new chats is unavailable. Check its connection or choose another project in settings.')
-    : settingsFailed || !openWorkspace ? t('Could not create a conversation.') : null);
+  let problem = error;
+  if (!problem && unavailable) problem = t('The project for new chats is unavailable. Check its connection or choose another project in settings.');
+  if (!problem && (settingsFailed || !openWorkspace)) problem = t('Could not create a conversation.');
+  const idleLabel = configured ? t('Creating conversation…') : t('New conversation');
   return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16, backgroundColor: theme.colors.surface0 }}>
     {!problem && <ActivityIndicator color={theme.colors.accent} />}
     <Text accessibilityRole={problem ? 'alert' : undefined} accessibilityLiveRegion="polite" style={{ color: problem ? theme.colors.statusDanger : theme.colors.foreground, textAlign: 'center' }}>
-      {problem ?? (loading ? t('Loading…') : configured ? t('Creating conversation…') : t('New conversation'))}
+      {problem ?? (loading ? t('Loading…') : idleLabel)}
     </Text>
   </View>;
 }

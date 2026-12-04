@@ -18,7 +18,7 @@ import { TouchDragProvider, useTouchDrag } from './touch-drag';
 import { SteadyProvider, useSteadyList } from './steady';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
 import { ConversationDragProvider, DragConversationRow, ConversationDropTarget, type DragConversation, type ConversationDestination } from './drag-and-drop';
-import { conversationOrder, matchesConversation, defaultConversationOptions, shownTitle, type ConversationOptions } from '../shared/conversations';
+import { conversationOrder, matchesConversation, isHiddenWarmChat, isHiddenWarmWorkspace, defaultConversationOptions, shownTitle, type ConversationOptions } from '../shared/conversations';
 import { DropdownMenu, type DropdownAnchor, type DropdownItem } from './dropdown-menu';
 import type { AgentRef, PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { useAgent, useAgents, useHosts, useSettings, useRpc, useWorkspaces } from '@getpaseo/plugin/client';
@@ -140,14 +140,14 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [searchFocused, setSearchFocused] = useState(false);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
-  const projects = useWorkspaces({ groupBy: workspace => ({ key: workspace.project.key, title: workspace.projectDisplayName }) });
-  const labels = useWorkspaces({ groupBy: workspace => workspace.labels });
+  const projects = useWorkspaces({ where: workspace => !isHiddenWarmWorkspace(workspace), groupBy: workspace => ({ key: workspace.project.key, title: workspace.projectDisplayName }) });
+  const labels = useWorkspaces({ where: workspace => !isHiddenWarmWorkspace(workspace), groupBy: workspace => workspace.labels });
   const background = useWorkspaces({ where: workspace => workspace.background });
   const blockedBackground = new Set(options.showBackground === false ? background.map(workspace => workspace.key) : []);
   const allowedProjects = new Set(projects.filter(project => projectFilter.includes(project.key)).flatMap(project => project.items.map(workspace => workspace.key)));
   const allowedLabels = new Set(labels.filter(label => labelFilter.includes(label.key)).flatMap(label => label.items.map(workspace => workspace.key)));
   const workspaceKeys = projectFilter.length || labelFilter.length || options.showBackground === false ? [...new Set(projects.flatMap(project => project.items.map(workspace => workspace.key)))].filter(key => !blockedBackground.has(key) && (!projectFilter.length || allowedProjects.has(key)) && (!labelFilter.length || allowedLabels.has(key))) : undefined;
-  const allAgents = useAgents({ where: agent => !agent.background });
+  const allAgents = useAgents({ where: agent => !agent.background && !isHiddenWarmChat(agent) });
   const activityGroups = useSteadyList(useAgents({ where: agent => matchesConversation(agent, { ...defaultConversationOptions, ...(tabScope ? { members: tabScope.tab.members } : {}) }), groupBy: agent => agent.lastActivityAt || agent.createdAt }));
   const activityByAgent = new Map(activityGroups.flatMap(bucket => bucket.items.map(agent => [pinKey(agent.hostId, agent.id), Date.parse(bucket.key) || 0] as const)));
   // Subtasks nest under a parent that is itself listed; children of hidden parents stay top-level.
@@ -172,8 +172,8 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const isExpanded = (id: string) => viewApi ? viewApi.isOpen(folderKey(id), id === 'ungrouped') : id === 'ungrouped';
   const expand = (id: string) => viewApi?.setOpen(folderKey(id), true);
   const agents = useSteadyList(useAgents({ hosts: onlyHost ? [onlyHost] : [], where: agent => matchesConversation(agent, conversationOptions), orderBy: conversationOrder(conversationOptions) }));
-  const nativeAgents = useAgents({ groupBy: agent => agent.workspace.key });
-  const stateGroups = useAgents({ where: agent => (!tabScope || tabScope.tab.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, permissionCount(agent)), groupBy: agent => conversationState(agent, permissionCount(agent)) });
+  const nativeAgents = useAgents({ where: agent => !isHiddenWarmChat(agent), groupBy: agent => agent.workspace.key });
+  const stateGroups = useAgents({ where: agent => !isHiddenWarmChat(agent) && (!tabScope || tabScope.tab.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, permissionCount(agent)), groupBy: agent => conversationState(agent, permissionCount(agent)) });
   const filteredAgents = useSteadyList(useAgents({ where: agent => matchesConversation(agent, conversationOptions), orderBy: conversationOrder(conversationOptions) }));
   const visible = agents;
   const button = (label: string, press: () => void) => <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({ pressed }) => ({ minHeight: metrics.action, minWidth: (label === '＋' || label === '⋮') ? metrics.action : undefined, paddingHorizontal: metrics.inset, paddingVertical: metrics.dense ? 2 : 6, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 6, backgroundColor: pressed ? c.surface2 : c.surface1, flexShrink: 0 })}>{(label === 'New folder' || label === '＋') ? <Glyph name="plus" color={c.foregroundMuted} /> : label === '⋮' ? <Glyph name="menu" color={c.foregroundMuted} /> : label === 'View options' ? <Glyph name="settings" color={c.foregroundMuted} /> : null}{label !== '＋' && label !== '⋮' && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{t(label)}</Text>}</Pressable>;

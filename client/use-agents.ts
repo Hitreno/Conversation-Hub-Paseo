@@ -1,6 +1,7 @@
 import { usePaseo } from '@getpaseo/plugin/client';
 import { useEffect, useState } from 'react';
-export interface Conversation { workspaceId?: string; id: string; title: string | null; status: string; lastActivityAt?: string; cwd: string; background?: boolean }
+import { isHiddenWarmChat } from '../shared/conversations';
+export interface Conversation { workspaceId?: string; id: string; title: string | null; status: string; lastActivityAt?: string; cwd: string; background?: boolean; metadata?: Readonly<Record<string, unknown>> }
 export function useConversations() {
   const paseo = usePaseo();
   const [agents, setAgents] = useState<Conversation[]>([]);
@@ -11,7 +12,7 @@ export function useConversations() {
     const directory = new Map<string, Conversation>();
     let generation = 0;
     // Background agents are helpers Paseo keeps out of tabs and lists (paseo ls hides them too).
-    const publish = () => setAgents([...directory.values()].filter(agent => !agent.background).sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')));
+    const publish = () => setAgents([...directory.values()].filter(agent => !agent.background && !isHiddenWarmChat(agent)).sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')));
     void paseo.agents.list({ subscribe: {}, signal: lifetime.signal, filter: { includeArchived: false, includeInternal: false }, page: { limit: 100 } }).then(({ subscription }) => {
       if (lifetime.signal.aborted) return;
       subscription.subscribe({

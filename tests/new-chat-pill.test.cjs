@@ -3,12 +3,28 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
-const { outputText } = ts.transpileModule(fs.readFileSync(require.resolve('../client/new-chat-pill.tsx'), 'utf8'), {
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-});
+function compile(path) {
+  const { outputText } = ts.transpileModule(fs.readFileSync(require.resolve(path), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const run = new Function('require', 'exports', outputText);
+  return imports => {
+    const exports = {};
+    run(key => {
+      assert.ok(key in imports, key);
+      return imports[key];
+    }, exports);
+    return exports;
+  };
+}
+const loadPill = compile('../client/new-chat-pill.tsx');
+const loadCreation = compile('../client/provider-conversations.ts');
 const flush = () => new Promise(resolve => setImmediate(resolve));
+const chatProject = { hostId: 'remote', projectId: 'chats' };
+const workProject = { hostId: 'remote', projectId: 'work' };
+const chatTarget = { ...chatProject, provider: 'pi-chat' };
 
-function setup(os, { providerTab, workProject, chatProject, unavailable = false, fail = false } = {}) {
+function setup(os, { providerTab, chatProject, workProject, unavailable = false, fail = false, openWarm = async () => null } = {}) {
   let handlers;
   let signal;
   let effect;
@@ -18,7 +34,28 @@ function setup(os, { providerTab, workProject, chatProject, unavailable = false,
   const screens = [];
   const opened = [];
   const creation = [];
+  const requestedModels = [];
+  const warmRequests = [];
   const tree = [];
+  const hostClient = {
+    providers: { async listModels(provider) {
+      requestedModels.push(provider);
+      return { models: [{ id: 'default', isDefault: true }] };
+    } },
+    workspaces: { async create(request) {
+      creation.push(request);
+      if (fail) throw new Error('Offline');
+      return { id: 'new-workspace' };
+    } },
+  };
+  const hostHooks = {
+    useHosts: () => [{ serverId: 'remote', status: 'online' }],
+    useProjects: ({ hosts, where }) => unavailable ? [] : ['chats', 'work']
+      .map(id => ({ ref: { hostId: 'remote', id } })).filter(item => hosts.includes(item.ref.hostId) && where(item)).map(item => item.ref),
+    useProject: (ref, select) => ref.id ? select({ rootPath: `/${ref.id}` }) : null,
+    useWorkspace: () => null,
+  };
+  const warmContract = {};
   const client = {
     addComposerPill(input) {
       const pill = { ...input, removed: false };
@@ -43,29 +80,24 @@ function setup(os, { providerTab, workProject, chatProject, unavailable = false,
     'react': { useEffect: fn => { effect = fn; }, useRef: current => ({ current }), useState: current => [current, value => { renderError = value; }] },
     'react-native': { Platform: { OS: os }, ActivityIndicator: 'ActivityIndicator', Text: 'Text', View: 'View' },
     '@getpaseo/plugin/client': {
-      getPaseoClient: host => ({ host }),
-      useHosts: () => [{ serverId: 'remote', status: 'online' }],
+      ...hostHooks,
+      getPaseoClient(host) { assert.equal(host, 'remote'); return hostClient; },
+      useRpc(contract) {
+        assert.equal(contract, warmContract);
+        return async request => { warmRequests.push(request); return openWarm(request); };
+      },
       useSettings: key => ({ status: 'ready', values: key === 'view' ? { providerTab } : { chatProject, workProject } }),
     },
+    '../shared/warm-chat-rpc': { openWarmChat: warmContract },
+    '../shared/conversations': { isHiddenWarmChat: agent => agent.metadata?.['conversation-hub.warmChat']?.hidden === true },
     '../shared/settings': { viewState: 'view', providerSidebarSettings: 'provider' },
     './i18n': { messages: { message: key => key }, t: text => text, useAppLanguage() {} },
-    './provider-conversations': {
-      useNewChatProject: project => ({ configured: !!project, ref: project && !unavailable ? { hostId: project.hostId, id: project.projectId } : undefined, directory: unavailable ? undefined : '/project/root' }),
-      async createConversationWorkspace(...args) {
-        creation.push(args);
-        if (fail) throw new Error('Offline');
-        return { hostId: 'remote', id: 'new-workspace' };
-      },
-    },
+    './provider-conversations': loadCreation({ '@getpaseo/plugin/client': hostHooks }),
   };
-  const exports = {};
-  new Function('require', 'exports', outputText)(key => {
-    assert.ok(key in imports, key);
-    return imports[key];
-  }, exports);
-  const cleanup = exports.addNewChatPill(client, () => opened.push('settings'));
+  const { addNewChatPill } = loadPill(imports);
+  const cleanup = addNewChatPill(client, () => opened.push('settings'));
   return {
-    cleanup, pills, screens, opened, creation, tree,
+    cleanup, pills, screens, opened, creation, requestedModels, warmRequests, tree,
     get signal() { return signal; },
     get handlers() { return handlers; },
     get unsubscribed() { return unsubscribed; },
@@ -91,7 +123,9 @@ test('composer pill is native-only and follows live agents', async () => {
     await flush();
     const agent = { id: 'agent', workspaceId: 'first' };
     const snapshot = (...agents) => app.handlers.snapshot({ entries: agents.map(agent => ({ agent })) });
-    snapshot(agent, { id: 'archived', workspaceId: 'first', archivedAt: '2026-01-01' });
+    snapshot(agent, { id: 'archived', workspaceId: 'first', archivedAt: '2026-01-01' }, {
+      id: 'warm', workspaceId: 'warm-workspace', metadata: { 'conversation-hub.warmChat': { hidden: true } },
+    });
     snapshot(agent);
     assert.equal(app.pills.length, 1);
     assert.equal(app.pills[0].button.icon, 'MessageCirclePlus');
@@ -109,25 +143,41 @@ test('composer pill is native-only and follows live agents', async () => {
   }
 });
 
-test('mobile New Chat uses the Work project and opens the new workspace once', async () => {
-  const app = setup('ios', { providerTab: 'pi', workProject: { hostId: 'remote', projectId: 'work' } });
+test('mobile New Chat opens the warm Chats workspace once even while Work is selected', async () => {
+  const app = setup('ios', { providerTab: 'pi', workProject, chatProject, openWarm: async () => ({ workspaceId: 'warm-workspace' }) });
   const effect = app.renderScreen();
-  effect()(); // React can clean up and restart an effect while creation is pending.
+  effect()(); // React can clean up and restart an effect while the request is pending.
   effect();
   await flush();
-  assert.deepEqual(app.creation, [[{ host: 'remote' }, { hostId: 'remote', projectId: 'work', directory: '/project/root' }, 'pi']]);
-  assert.deepEqual(app.opened, [{ workspaceId: 'new-workspace', serverId: 'remote' }]);
+  assert.deepEqual(app.warmRequests, [chatTarget]);
+  assert.deepEqual(app.creation, []);
+  assert.deepEqual(app.opened, [{ workspaceId: 'warm-workspace', serverId: 'remote' }]);
   await app.cleanup();
 });
 
-test('mobile New Chat opens settings if unconfigured and reports unavailable projects or failed creates', async () => {
-  const unconfigured = setup('android');
+test('mobile New Chat falls back to a normal pi-chat workspace when the warm slot is unavailable', async () => {
+  for (const openWarm of [async () => null, async () => { throw new Error('RPC unavailable'); }]) {
+    const app = setup('android', { providerTab: 'pi', workProject, chatProject, openWarm });
+    app.renderScreen()();
+    await flush();
+    assert.deepEqual(app.warmRequests, [chatTarget]);
+    assert.deepEqual(app.requestedModels, ['pi-chat']);
+    assert.deepEqual(app.creation, [{
+      source: { kind: 'directory', projectId: 'chats', path: '/chats' }, background: false,
+      agent: { cwd: '/chats', config: { provider: 'pi-chat/default' } },
+    }]);
+    assert.deepEqual(app.opened, [{ workspaceId: 'new-workspace', serverId: 'remote' }]);
+    await app.cleanup();
+  }
+});
+
+test('mobile New Chat opens settings if Chats is unconfigured and reports unavailable projects or failed creates', async () => {
+  const unconfigured = setup('android', { providerTab: 'pi', workProject });
   unconfigured.renderScreen()();
   assert.deepEqual(unconfigured.opened, ['settings']);
   assert.equal(unconfigured.creation.length, 0);
   await unconfigured.cleanup();
 
-  const chatProject = { hostId: 'remote', projectId: 'chats' };
   const unavailable = setup('android', { chatProject, unavailable: true });
   unavailable.renderScreen()();
   assert.deepEqual(unavailable.opened, []);
@@ -139,7 +189,7 @@ test('mobile New Chat opens settings if unconfigured and reports unavailable pro
   const failing = setup('android', { chatProject, fail: true });
   failing.renderScreen()();
   await flush();
-  assert.equal(failing.creation[0][2], 'pi-chat');
+  assert.deepEqual(failing.requestedModels, ['pi-chat']);
   assert.match(failing.renderError, /Could not create a conversation.*Offline/);
   assert.deepEqual(failing.opened, []);
   await failing.cleanup();
