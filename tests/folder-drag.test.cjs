@@ -32,10 +32,15 @@ test('folder center nests once, failed save retains source, and drop feedback cl
  h.node.events.get('drop')(h.event);h.node.events.get('drop')(h.event);await new Promise(r=>setImmediate(r));h.render();
  assert.equal(h.moves.length,1);assert.deepEqual(h.moves[0],{source:{hostId:'local',groupId:'a'},destination:{hostId:'local',parentId:'b'}});assert.equal(h.tree().props.children[1],null);h.cleanup();assert.equal(h.document.events.size,0);
 });
-test('folder edges reorder, third-level and cross-host drops do not bubble to ancestors',()=>{
- const h=harness();h.mount('FolderDropTarget',{hostId:'local',group:{id:'child',name:'Child',parentId:'b',agentIds:[]},view,children:'row'});
- h.node.events.get('dragover')(h.event);assert.equal(h.prevented(),0);assert.equal(h.stopped(),1);
- h.event.clientY=101;h.node.events.get('drop')(h.event);assert.equal(h.moves[0].destination.parentId,'b');assert.equal(h.moves[0].destination.position,'before');h.cleanup();
+test('a subfolder center nests, its edges reorder, and invalid drops do not bubble',()=>{
+ const target={hostId:'local',group:{id:'child',name:'Child',parentId:'b',agentIds:[]},view,children:'row'};
+ const nested=harness();nested.mount('FolderDropTarget',target);
+ nested.node.events.get('dragover')(nested.event);assert.equal(nested.prevented(),1);assert.equal(nested.stopped(),1);
+ nested.node.events.get('drop')(nested.event);assert.deepEqual(nested.moves[0].destination,{hostId:'local',parentId:'child'});nested.cleanup();
+ const edge=harness();edge.mount('FolderDropTarget',target);
+ edge.event.clientY=101;edge.node.events.get('drop')(edge.event);assert.equal(edge.moves[0].destination.parentId,'b');assert.equal(edge.moves[0].destination.position,'before');edge.cleanup();
+ const cycle=harness({hostId:'local',groupId:'b'});cycle.mount('FolderDropTarget',target);
+ cycle.node.events.get('drop')(cycle.event);assert.equal(cycle.moves.length,0);assert.equal(cycle.stopped(),1);cycle.cleanup();
  const remote=harness({hostId:'remote',groupId:'a'});remote.mount('FolderDropTarget',{hostId:'local',root:true,view,children:'root'});remote.node.events.get('drop')(remote.event);assert.equal(remote.moves.length,0);assert.equal(remote.stopped(),1);remote.cleanup();
 });
 

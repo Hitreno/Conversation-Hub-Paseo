@@ -15,6 +15,13 @@ test('a pinned parent and child appear once per section and unpinning leaves the
  assert.equal(new Set(entries.map(e=>e.renderKey)).size,entries.length);
  const unpinned=folderEntries(groups.map(g=>({...g,pinned:false})),()=>true);assert.deepEqual(unpinned.map(e=>e.group.id),['root','child']);assert.ok(unpinned.every(e=>!e.pinnedSection));
 });
+test('folder rows keep their depth in both sections and search can reveal a deep match',()=>{
+ const groups=[{id:'a',name:'Root',pinned:true,agentIds:[]},{id:'b',name:'Middle',parentId:'a',agentIds:[]},{id:'c',name:'Deep match',parentId:'b',pinned:true,agentIds:[]},{id:'d',name:'Deep match child',parentId:'c',agentIds:[]}];
+ const entries=folderEntries(groups,()=>true);
+ for(const pinned of [true,false])assert.deepEqual(entries.filter(e=>e.pinnedSection===pinned).map(e=>[e.group.id,e.depth]),[['a',0],['b',1],['c',2],['d',3]]);
+ assert.deepEqual(folderEntries(groups,id=>id!=='b',false).map(e=>e.group.id),['a','b']);
+ assert.deepEqual(folderEntries(groups,()=>true,false,'deep match').map(e=>[e.group.id,e.depth]),[['c',0],['d',1]]);
+});
 test('popover opens to the right, flips at the right edge, and fits a small viewport',()=>{
  assert.deepEqual(popoverPosition({x:310,y:70,left:280},{width:1200,height:800},{width:208,height:170}),{left:310,top:70,width:208,maxHeight:170});
  const p=popoverPosition({x:390,y:790,left:356},{width:390,height:800},{width:208,height:170});assert.equal(p.left,142);assert.ok(p.top+p.maxHeight<=792);

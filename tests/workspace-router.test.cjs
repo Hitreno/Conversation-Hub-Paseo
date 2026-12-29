@@ -13,9 +13,13 @@ test('workspace and agent hooks route through the Conversation Hub installation 
     'sidebar-tabs': settings.sidebarTabs.schema.parse({tabs: [{id: 'tab', name: 'Work', organization: {groups: [folder]}}]}),
   };
   const calls = [];
+  const legacyId = 'conversation-folders-plus';
   let closed = false;
-  const client = {async invokePluginRpc(pluginId, method, input) {
-    assert.equal(pluginId, manifest.id);
+  const client = {async listPlugins() {
+    return [manifest.id, legacyId].map(id => ({id, name: manifest.name, status: 'running'}));
+  }, async invokePluginRpc(pluginId, method, input) {
+    if (method === 'folders.host-context') return {instance: pluginId};
+    assert.equal(pluginId, legacyId);
     const [, id, action] = method.split('.');
     calls.push({pluginId, method});
     if (action === 'read') return {status: 'ready', revision: 'before', values: documents[id]};
@@ -30,7 +34,7 @@ test('workspace and agent hooks route through the Conversation Hub installation 
     '../shared/settings': settings, '../shared/workspace-routing': routing,
     './local-host': {LocalHost: class {async client() {return client;} async close() {closed = true;}}},
   });
-  const router = new WorkspaceRouter({async read() {return {status: 'ready', values: {enabled: true, includeSubdirectories: true, includeWorktrees: false, includeSubagents: false}};}});
+  const router = new WorkspaceRouter({async read() {return {status: 'ready', values: {enabled: true, includeSubdirectories: true, includeWorktrees: false, includeSubagents: false}};}}, legacyId);
   const metadata = [];
   const paseo = {
     hosts: {list: async () => ({self: {serverId: 'local'}})},

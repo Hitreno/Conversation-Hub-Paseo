@@ -2,7 +2,7 @@ import {FollowActiveChat,FollowChatProvider,FollowChatScrollView,FollowRowScope,
 import { TooltipButton } from './tooltip-button';
 import { FolderEditor } from './folder-editor';
 import { FolderActions, FolderControlsContext } from './folder-actions';
-import { applyFolderPatch, folderEntries, type FolderPatch } from '../shared/folder-view';
+import { applyFolderPatch, folderEntries, matchesFolder, type FolderPatch } from '../shared/folder-view';
 import { orderFolders } from '../shared/folder-order';
 import { SidebarDensityProvider, useSidebarMetrics, ViewActionsContext } from './density';
 import { appearance } from '../shared/appearance';
@@ -18,18 +18,18 @@ import { TouchDragProvider, useTouchDrag } from './touch-drag';
 import { SteadyProvider, useSteadyList } from './steady';
 import { conversationState, aggregateStates, quietSubtask } from '../shared/status';
 import { ConversationDragProvider, DragConversationRow, ConversationDropTarget, type DragConversation, type ConversationDestination } from './drag-and-drop';
-import { conversationOrder, matchesConversation, isHiddenWarmChat, isHiddenWarmWorkspace, defaultConversationOptions, shownTitle, type ConversationOptions } from '../shared/conversations';
+import { conversationOrder, matchesConversation, defaultConversationOptions, shownTitle, type ConversationOptions } from '../shared/conversations';
 import { DropdownMenu, type DropdownAnchor, type DropdownItem } from './dropdown-menu';
 import type { AgentRef, PluginSidebarViewProps } from '@getpaseo/plugin/client';
 import { useAgent, useAgents, useHosts, useSettings, useRpc, useWorkspaces } from '@getpaseo/plugin/client';
-import { FeedbackPressable as Pressable, Glyph, Reveal, Disclosure, Transition, StatusMark, BranchIcon, FolderArrival, LoadingMark, loadingEffects, type LoadingEffect } from './visuals';
+import { FeedbackPressable as Pressable, Glyph, Reveal, Disclosure, Transition, StatusMark, EntryReveal, BranchIcon, FolderArrival, LoadingMark, loadingEffects, type LoadingEffect } from './visuals';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, TextInput, View, Platform } from 'react-native';
 import { organization, hostOrganizations, displayPreferences, pinnedConversations } from '../shared/settings';
 import { PinsContext, pinKey, type Pins } from './pins';
 import { hostContext, transcriptSearch } from '../shared/host-context';
 import { AutomaticTree, ProjectFolder } from './automatic-tree';
-import { removeGroup, relocateGroup, memberId, memberRef, containsMember, applyAssignments, withProjectMembers } from '../shared/model';
+import { removeGroup, relocateGroup, memberId, memberRef, containsMember, applyAssignments, withProjectMembers, groupAncestors, groupsByParent, groupMembers, type Group } from '../shared/model';
 import { t, useAppLanguage } from './i18n';
 import { ViewStateProvider, useBranchOpen, useViewState } from './view-state';
 import type { ReactNode } from 'react';
@@ -39,7 +39,7 @@ const mediaQuery = (globalThis as unknown as { matchMedia?: (query: string) => {
 const feedback = Platform?.OS === 'web' && mediaQuery && !mediaQuery('(prefers-reduced-motion: reduce)').matches ? { transitionProperty: 'background-color, opacity', transitionDuration: '140ms', transitionTimingFunction: 'ease-out' } : {};
 
 type SubtaskChip = { count: number; open: boolean; alert: boolean; toggle(): void };
-export function ConversationRow({ reference, view, select, moving, detailed, serverLabel, loadingEffect, loadingColor, subtasks, nested, drag, shortcut=false }: { shortcut?:boolean; drag?: DragConversation; subtasks?: SubtaskChip; nested?: boolean; loadingColor?: string; loadingEffect?: LoadingEffect; reference: AgentRef; view: PluginSidebarViewProps; select(id: string): void; moving: boolean; detailed?: boolean; serverLabel?: string }) {
+function ConversationRow({ reference, view, select, moving, detailed, serverLabel, loadingEffect, loadingColor, subtasks, nested, drag, shortcut=false }: { shortcut?:boolean; drag?: DragConversation; subtasks?: SubtaskChip; nested?: boolean; loadingColor?: string; loadingEffect?: LoadingEffect; reference: AgentRef; view: PluginSidebarViewProps; select(id: string): void; moving: boolean; detailed?: boolean; serverLabel?: string }) {
   const agent = useAgent(reference, a => ({ title: a.title, status: a.status, requiresAttention: a.requiresAttention, attentionReason: a.attentionReason, lastActivityAt: a.lastActivityAt }));
   const permissionCount = usePermissionCount()(reference);
   const touch = useTouchDrag();
@@ -70,6 +70,7 @@ export function SidebarWithTabs(view: PluginSidebarViewProps) {
 }
 export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: SidebarTabScope; tabControls?:SidebarTabControls}) {
   const { tabScope } = view;
+  const permissionCount = usePermissionCount();
   const viewActions = useContext(ViewActionsContext);
   const metrics = useSidebarMetrics();
   const appearanceSettings = useSettings(appearance);
@@ -129,6 +130,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [selected, setSelected] = useState<string | null>(null);
   const [folderDialog,setFolderDialog] = useState<{hostId:string;revision:string;group:import('../shared/model').Group;creating:boolean}|null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
   const [picker, setPicker] = useState<string | null>(null);
   const [folderMenu, setFolderMenu] = useState<{key:string;anchor:{x:number;y:number}} | null>(null);
   const [, setActivityTick] = useState(0);
@@ -140,23 +142,37 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const [searchFocused, setSearchFocused] = useState(false);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
-  const projects = useWorkspaces({ where: workspace => !isHiddenWarmWorkspace(workspace), groupBy: workspace => ({ key: workspace.project.key, title: workspace.projectDisplayName }) });
-  const labels = useWorkspaces({ where: workspace => !isHiddenWarmWorkspace(workspace), groupBy: workspace => workspace.labels });
+  const projects = useWorkspaces({ groupBy: workspace => ({ key: workspace.project.key, title: workspace.projectDisplayName }) });
+  const labels = useWorkspaces({ groupBy: workspace => workspace.labels });
   const background = useWorkspaces({ where: workspace => workspace.background });
   const blockedBackground = new Set(options.showBackground === false ? background.map(workspace => workspace.key) : []);
   const allowedProjects = new Set(projects.filter(project => projectFilter.includes(project.key)).flatMap(project => project.items.map(workspace => workspace.key)));
   const allowedLabels = new Set(labels.filter(label => labelFilter.includes(label.key)).flatMap(label => label.items.map(workspace => workspace.key)));
   const workspaceKeys = projectFilter.length || labelFilter.length || options.showBackground === false ? [...new Set(projects.flatMap(project => project.items.map(workspace => workspace.key)))].filter(key => !blockedBackground.has(key) && (!projectFilter.length || allowedProjects.has(key)) && (!labelFilter.length || allowedLabels.has(key))) : undefined;
-  const allAgents = useAgents({ where: agent => !agent.background && !isHiddenWarmChat(agent) });
+  const allAgents = useAgents({ where: agent => !agent.background });
   const activityGroups = useSteadyList(useAgents({ where: agent => matchesConversation(agent, { ...defaultConversationOptions, ...(tabScope ? { members: tabScope.tab.members } : {}) }), groupBy: agent => agent.lastActivityAt || agent.createdAt }));
   const activityByAgent = new Map(activityGroups.flatMap(bucket => bucket.items.map(agent => [pinKey(agent.hostId, agent.id), Date.parse(bucket.key) || 0] as const)));
   // Subtasks nest under a parent that is itself listed; children of hidden parents stay top-level.
   const parents = new Set(allAgents.filter(agent => !tabScope || tabScope.tab.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)).map(agent => agent.key));
   const subtaskGroups = useSteadyList(useAgents({ where: agent => !agent.background && !!agent.parentAgent, groupBy: agent => agent.parentAgent!.key, orderBy: latestFirst }));
-  const permissionCount = usePermissionCount();
   const alertedParents = new Set(useAgents({ where: agent => !agent.background && !!agent.parentAgent && ['permission', 'error'].includes(conversationState(agent, permissionCount(agent))), groupBy: agent => agent.parentAgent!.key }).map(group => group.key));
   const conversationOptions: ConversationOptions = { parents, pinned: pinnedKeys, ...(tabScope ? {members:tabScope.tab.members} : {}), ...defaultConversationOptions, ...options, search, workspaceKeys, freshFolderId, permissionCount };
-  const activeConversations = useActiveConversations(conversationOptions, view.layout.compact, short);
+  // Use the same filtered, limited lists for display and automatic folder navigation.
+  const showShortcuts = !search.trim();
+  const showRecent = showShortcuts && options.showRecent !== false;
+  const recent = useSteadyList(useAgents({
+    ...(pickedHost ? { hosts: [pickedHost] } : {}),
+    where: agent => showRecent && !storedPinKeys.has(pinKey(agent.hostId, agent.id)) && matchesConversation(agent, conversationOptions),
+    orderBy: ['lastActivityAt', 'desc'],
+  })).slice(0, options.recentLimit ?? 10);
+  const pinOrder = new Map(pinnedItems.map((item, index) => [pinKey(item.hostId, item.agentId), index]));
+  const pinned = useSteadyList(useAgents({
+    where: agent => showShortcuts && pinOrder.has(pinKey(agent.hostId, agent.id)) && matchesConversation(agent, { ...conversationOptions, parents: undefined, pinned: undefined }),
+    orderBy: (a, b) => (pinOrder.get(pinKey(a.hostId, a.id)) ?? 0) - (pinOrder.get(pinKey(b.hostId, b.id)) ?? 0),
+  }));
+  const isActive = (ref: AgentRef) => ref.key === view.active.agent?.key;
+  const hasShortcut = (showRecent && recent.some(isActive)) || (showShortcuts && pinned.some(isActive));
+  const followReady = [preferences, pinSettings, appearanceSettings].every(setting => setting.status !== 'loading');
   // The settings screen and the quick menu share the same per-device title preference.
   const titleLines = metrics.titleLines;
   const detailed = titleLines === 2;
@@ -172,8 +188,8 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const isExpanded = (id: string) => viewApi ? viewApi.isOpen(folderKey(id), id === 'ungrouped') : id === 'ungrouped';
   const expand = (id: string) => viewApi?.setOpen(folderKey(id), true);
   const agents = useSteadyList(useAgents({ hosts: onlyHost ? [onlyHost] : [], where: agent => matchesConversation(agent, conversationOptions), orderBy: conversationOrder(conversationOptions) }));
-  const nativeAgents = useAgents({ where: agent => !isHiddenWarmChat(agent), groupBy: agent => agent.workspace.key });
-  const stateGroups = useAgents({ where: agent => !isHiddenWarmChat(agent) && (!tabScope || tabScope.tab.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, permissionCount(agent)), groupBy: agent => conversationState(agent, permissionCount(agent)) });
+  const nativeAgents = useAgents({ groupBy: agent => agent.workspace.key });
+  const stateGroups = useAgents({ where: agent => (!tabScope || tabScope.tab.members.some(member => member.hostId === agent.hostId && member.agentId === agent.id)) && !quietSubtask(agent, permissionCount(agent)), groupBy: agent => conversationState(agent, permissionCount(agent)) });
   const filteredAgents = useSteadyList(useAgents({ where: agent => matchesConversation(agent, conversationOptions), orderBy: conversationOrder(conversationOptions) }));
   const visible = agents;
   const button = (label: string, press: () => void) => <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({ pressed }) => ({ minHeight: metrics.action, minWidth: (label === '＋' || label === '⋮') ? metrics.action : undefined, paddingHorizontal: metrics.inset, paddingVertical: metrics.dense ? 2 : 6, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 6, backgroundColor: pressed ? c.surface2 : c.surface1, flexShrink: 0 })}>{(label === 'New folder' || label === '＋') ? <Glyph name="plus" color={c.foregroundMuted} /> : label === '⋮' ? <Glyph name="menu" color={c.foregroundMuted} /> : label === 'View options' ? <Glyph name="settings" color={c.foregroundMuted} /> : null}{label !== '＋' && label !== '⋮' && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{t(label)}</Text>}</Pressable>;
@@ -186,6 +202,11 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   const presentationHostState = (hostId: string) => { const raw = hostState(hostId); return raw ? withProjectMembers(raw, hostId, projects.map(project => ({ key: project.key, workspaceKeys: project.items.map(workspace => workspace.key) })), nativeAgents.flatMap(bucket => bucket.items.map(ref => ({ ...ref, workspace: { key: bucket.key } }))), assignments) : null; };
   const state = hostState(targetHost!) ?? settings.values;
   const displayedState = presentationHostState(targetHost!) ?? state;
+  const displayedChildren = groupsByParent(displayedState.groups);
+  function revealFolderPath(hostId: string, groups: readonly Group[], id: string) {
+    const path = groupAncestors(new Map(groups.map(group => [group.id, group])), id);
+    viewApi?.reveal(path.map(group => group.projectKey ? `project:${group.projectKey}` : `folder:${hostId}:${group.id}`));
+  }
   const foldersForHost = (hostId: string) => {
     const groups = presentationHostState(hostId)?.groups ?? [];
     const activity = new Map(groups.flatMap(group => group.agentIds.map(id => {
@@ -205,12 +226,12 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     const additions = unplaced([source.project, destination.project]).filter(group => !shown.some(item => item.projectKey === group.projectKey));
     const prepared = { ...current, groups: [...shown, ...current.groups, ...additions] };
     const next = relocateGroup(prepared, source.groupId, destination);
-    if (next === prepared) { setFolderError(t('Folders support two levels. Move a folder without children into a top-level folder.')); return false; }
+    if (next === prepared) { setFolderError(t('Choose a valid destination outside the folder and its subfolders.')); return false; }
     pending.current = true; setFolderError(null);
     try {
       const ok = source.hostId === ownerHost ? await settings.save(next, settings.revision) : extraSettings.status === 'ready' ? await extraSettings.save({ hosts: { ...extraSettings.values.hosts, [source.hostId]: next } }, extraSettings.revision) : false;
       if (!ok) setFolderError(t('Could not move folder. Refresh and try again.'));
-      if (ok && destination.parentId) expand(destination.parentId!);
+      if (ok && destination.parentId) revealFolderPath(source.hostId, next.groups, destination.parentId);
       if (ok && options.folderSortBy !== 'manual' && !await option({ folderSortBy: 'manual' })) setFolderError(t('Folder moved, but custom folder order could not be enabled.'));
       return ok;
     } catch { setFolderError(t('Could not move folder. Check the server connection and try again.')); return false; }
@@ -282,13 +303,13 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     const current=rawHostState(hostId);
     const now=hostId===ownerHost&&settings.status==='ready'?settings.revision:extraSettings.status==='ready'?extraSettings.revision:'';
     if(!current||pending.current)return false;
-    if(group.parentId&&!current.groups.some(parent=>parent.id===group.parentId&&!parent.parentId))throw new Error('This folder is no longer available.');
+    if(group.parentId&&!current.groups.some(parent=>parent.id===group.parentId))throw new Error('This folder is no longer available.');
     if(!patch.name?.trim())return false;
     pending.current=true;
     try {
       const next={...current,groups:[...current.groups,applyFolderPatch(group,{...patch,name:patch.name.trim()})]};
       const saved=hostId===ownerHost&&settings.status==='ready'?await settings.save(next,now):extraSettings.status==='ready'?await extraSettings.save({hosts:{...extraSettings.values.hosts,[hostId]:next}},now):false;
-      if(saved){setFreshFolderId(group.id);if(group.parentId)viewApi?.setOpen(`folder:${hostId}:${group.parentId}`,true);viewApi?.setOpen(`folder:${hostId}:${group.id}`,true);}
+      if(saved){setFreshFolderId(group.id);revealFolderPath(hostId,next.groups,group.id);}
       return saved;
     } finally {pending.current=false;}
   }
@@ -376,8 +397,9 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     ] }] : []),
     ...(options.grouping === 'manual' ? [{ id: 'organize', label: t('Organize conversations…'), separatorBefore: true, onSelect: () => { setSelected(''); setShowOptions(false); } }] : []),
   ];
-  const manualEntries = folderEntries(foldersForHost(targetHost!), id => search.trim() ? true : isExpanded(id), true, search);
-  const searchedFolders = manualEntries.map(entry => entry.group).filter(group => group.id !== 'ungrouped');
+  const manualFolders = foldersForHost(targetHost!);
+  const manualEntries = folderEntries(manualFolders, id => search.trim() ? true : isExpanded(id), true, search);
+  const searchedFolders = search.trim() ? manualFolders.filter(group => matchesFolder(group, search)) : [];
   const unfiledAgents = visible.filter(agent => search.trim() ? !searchedFolders.some(group => containsMember(group.agentIds, targetHost!, agent.hostId, agent.id)) : !assigned.has(`${agent.hostId}:${agent.id}`));
   manualEntries.push({group:{id:'ungrouped',name:t('Unfiled'),agentIds:unfiledAgents.map(a => a.id)},depth:0,pinnedSection:false,renderKey:'regular:ungrouped'});
   const hasPinnedFolders = manualEntries.some(entry => entry.pinnedSection);
@@ -393,7 +415,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
   };
   const compact = view.layout.compact;
   const iconButton = { width: compact ? 40 : 28, height: compact ? 40 : 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center' } as const;
-  return <FollowChatProvider><FolderControlsContext.Provider value={folderControls}><PinsContext.Provider value={pins}><FolderDragProvider groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchMenu(view)} view={view}>{folderDialog&&<FolderEditor key={folderDialog.group.id} creating={folderDialog.creating} group={folderDialog.group} view={view} close={()=>setFolderDialog(null)} save={saveFolderDialog} remove={folderDialog.creating?undefined:async()=>await folderAction(folderDialog.hostId,folderDialog.group,'delete')!==false}/>}{view.active.agent&&<FollowActiveChat active={view.active.agent} enabled={metrics.followActiveChat} nesting={nesting} members={conversationOptions.members} groups={hosts.map(host=>({hostId:host.serverId,groups:presentationHostState(host.serverId)?.groups??[]}))} mode={options.grouping} pickHost={setPickedHost}/>}<View style={{ flex: 1, minHeight: 0, minWidth: 0 }}><View style={{ flexShrink: 0, paddingHorizontal: metrics.inset, paddingTop: metrics.dense ? 2 : 6 }}>
+  return <FollowChatProvider><FolderControlsContext.Provider value={folderControls}><PinsContext.Provider value={pins}><FolderDragProvider groups={hostId => rawHostState(hostId)?.groups ?? []} move={dropFolder}><ConversationDragProvider move={dropConversation}><TouchDragProvider enabled={touchMenu(view)} view={view}>{folderDialog&&<FolderEditor key={folderDialog.group.id} creating={folderDialog.creating} group={folderDialog.group} view={view} close={()=>setFolderDialog(null)} save={saveFolderDialog} remove={folderDialog.creating?undefined:async()=>await folderAction(folderDialog.hostId,folderDialog.group,'delete')!==false}/>}{view.active.agent&&<FollowActiveChat active={view.active.agent} enabled={metrics.followActiveChat && followReady} hasShortcut={hasShortcut} nesting={nesting} members={conversationOptions.members} groups={hosts.map(host=>({hostId:host.serverId,groups:presentationHostState(host.serverId)?.groups??[]}))} mode={options.grouping} pickHost={setPickedHost}/>}<View style={{ flex: 1, minHeight: 0, minWidth: 0 }}><View style={{ flexShrink: 0, paddingHorizontal: metrics.inset, paddingTop: metrics.dense ? 2 : 6 }}>
     <FolderDropTarget hostId={targetHost!} root anyHost view={view}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 0, marginBottom: 6 }}>
       <View style={{ flex: 1, minWidth: 0, height: metrics.toolbar, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 9, borderRadius: 7, borderWidth: 1, borderColor: searchFocused ? c.accent : c.border, backgroundColor: c.surface0 }}>
         <Glyph name="search" size={13} color={c.foregroundMuted} />
@@ -401,7 +423,7 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
         {!!search && <TooltipButton theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Clear filters')} tooltip={t('Clear filters')} onPress={() => setSearch('')} style={iconButton}><Glyph name="close" color={c.foregroundMuted} size={12} /></TooltipButton>}
       </View>
       <TooltipButton theme={view.theme} accessibilityRole="button" accessibilityLabel={t('New folder')} tooltip={t('New folder')} onPress={()=>openFolderDialog(targetHost!,undefined,options.grouping!=='manual')} style={iconButton}><Glyph name="folderPlus" size={15} color={c.foregroundMuted} /></TooltipButton>
-      <TooltipButton theme={view.theme} accessibilityRole="button" accessibilityLabel={viewApi?.collapsed ? t('Restore expansion') : t('Collapse all')} tooltip={viewApi?.collapsed ? t('Restore expansion') : t('Collapse all')} onPress={() => { viewApi?.toggleCollapseAll(options.grouping === 'manual' ? [...state.groups.map(group => group.id), 'ungrouped'].map(folderKey) : []); setPicker(null); }} style={iconButton}><Glyph name={viewApi?.collapsed ? 'expand' : 'collapse'} size={15} color={c.foregroundMuted} /></TooltipButton>
+      <TooltipButton theme={view.theme} accessibilityRole="button" accessibilityLabel={viewApi?.collapsed ? t('Restore expansion') : t('Collapse all')} tooltip={viewApi?.collapsed ? t('Restore expansion') : t('Collapse all')} onPress={() => { viewApi?.toggleCollapseAll(options.grouping === 'manual' ? [...state.groups.map(group => group.id), 'ungrouped'].map(folderKey) : []); setMenu(null); setPicker(null); }} style={iconButton}><Glyph name={viewApi?.collapsed ? 'expand' : 'collapse'} size={15} color={c.foregroundMuted} /></TooltipButton>
       <TooltipButton theme={view.theme} accessibilityRole="button" accessibilityLabel={t('View options')} tooltip={t('View options')} focusRef={optionsButton} accessibilityState={{ expanded: showOptions }} onPress={() => setShowOptions(v => !v)} style={iconButton}><Glyph name="filter" size={15} color={filtersActive ? c.accent : c.foregroundMuted} /></TooltipButton>
     </View></FolderDropTarget>
     </View><FollowChatScrollView onLayout={event => setListHeight(event.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, width: '100%' }} contentContainerStyle={{ paddingHorizontal: metrics.inset, paddingTop: 0, paddingBottom: 12, gap: 1, minWidth: 0 }} keyboardShouldPersistTaps="handled">
@@ -410,26 +432,25 @@ export function FolderSidebar(view: PluginSidebarViewProps & {tabScope?: Sidebar
     <DropdownMenu anchor={optionsAnchor} close={() => setShowOptions(false)} view={view} busy={savingPreferences || view.tabControls?.saving || preferences.status !== 'ready'} error={preferenceError} items={viewMenu} />
     {options.showTabs !== false && multiHost && <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={t("Server tabs")} contentContainerStyle={{ flexDirection: 'row', gap: 2, paddingHorizontal: 4 }} style={{ flexGrow: 0, minWidth: 0 }}>
       {hosts.length > 1 && options.grouping !== 'manual' && <Pressable theme={view.theme} accessibilityRole="tab" accessibilityLabel={t("All hosts")} accessibilityState={{ selected: pickedHost === null }} onPress={() => setPickedHost(null)} style={{ minHeight: view.layout.compact ? 44 : 32, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: pickedHost === null ? c.surface1 : 'transparent' }}><Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{t("All")}</Text></Pressable>}
-      {hosts.map(host => <Pressable theme={view.theme} key={host.serverId} accessibilityRole="tab" accessibilityLabel={`Select host ${host.label}`} accessibilityState={{ selected: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) }} accessibilityHint={`${allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length} conversations`} onPress={() => { setPickedHost(host.serverId); setSelected(null); setFolderDialog(null); setPicker(null); }} style={{ maxWidth: 220, minHeight: view.layout.compact ? 44 : 32, minWidth: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 5, backgroundColor: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) ? c.surface2 : 'transparent' }}><Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{options.tabStyle === 'number' ? allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length : options.tabStyle === 'compact' ? host.label.slice(0, 1).toUpperCase() : host.label}{options.tabStyle !== 'number' && options.showCounts ? ` · ${allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length}` : ''}{host.status === 'offline' || host.status === 'error' ? ' (offline)' : ''}</Text></Pressable>)}
+      {hosts.map(host => <Pressable theme={view.theme} key={host.serverId} accessibilityRole="tab" accessibilityLabel={`Select host ${host.label}`} accessibilityState={{ selected: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) }} accessibilityHint={`${allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length} conversations`} onPress={() => { setPickedHost(host.serverId); setSelected(null); setFolderDialog(null); setPicker(null); setMenu(null); }} style={{ maxWidth: 220, minHeight: view.layout.compact ? 44 : 32, minWidth: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 5, backgroundColor: hosts.length === 1 || (options.grouping === 'manual' ? targetHost === host.serverId : pickedHost === host.serverId) ? c.surface2 : 'transparent' }}><Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{options.tabStyle === 'number' ? allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length : options.tabStyle === 'compact' ? host.label.slice(0, 1).toUpperCase() : host.label}{options.tabStyle !== 'number' && options.showCounts ? ` · ${allAgents.filter(a => a.hostId === host.serverId && (!tabScope || tabScope.tab.members.some(member => member.hostId === a.hostId && member.agentId === a.id))).length}` : ''}{host.status === 'offline' || host.status === 'error' ? ' (offline)' : ''}</Text></Pressable>)}
     </ScrollView>}
     {tabScope && !tabScope.tab.members.length && <View style={{padding:8,gap:4}}><Text style={{color:c.foregroundMuted,fontSize:12}}>{t('Add existing conversations to this tab.')}</Text><Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={t('Choose conversations…')} onPress={tabScope.openMembers} style={{minHeight:view.layout.compact?44:32,justifyContent:'center'}}><Text style={{color:c.accent,fontSize:13}}>{t('Choose conversations…')}</Text></Pressable></View>}
     {folderError && <Text accessibilityRole="alert" style={{ marginHorizontal: 8, marginBottom: 6, color: c.statusDanger, fontSize: 11, lineHeight: 16 }}>{folderError}</Text>}
     {selected && <Text style={{ color: c.foregroundMuted, fontSize: 12, padding: 8 }}>{t('Choose a folder for the selected conversation')}</Text>}
-    {!search.trim() && <ActiveSection view={view} options={conversationOptions} active={activeConversations} dense={short} row={reference => <ConversationRow shortcut key={`active:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
-    {!search.trim() && <PinnedSection view={view} options={conversationOptions} items={pinnedItems} dense={short} row={reference => <ConversationRow shortcut key={`pinned:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
-    {!search.trim() && options.showRecent !== false && <RecentSection view={view} options={conversationOptions} excluded={storedPinKeys} hosts={pickedHost ? [pickedHost] : undefined} limit={options.recentLimit ?? 10} dense={short} row={reference => <ConversationRow shortcut key={`recent:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
-    <SectionLabel view={view} dense={short} label={({ manual: hasPinnedFolders ? t('Pinned folders') : t('Folders'), project: t('Projects'), server: t('Servers'), 'server-project': t('Servers') })[options.grouping]} />
+    {!search.trim() && <ActiveSection view={view} options={conversationOptions} dense={short} row={reference => <ConversationRow shortcut key={`active:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
+    {showRecent && <ShortcutSection section="recent" view={view} items={recent} dense={short} row={reference => <ConversationRow shortcut key={`recent:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
+    {showShortcuts && <ShortcutSection section="pinned" view={view} items={pinned} dense={short} row={reference => <ConversationRow shortcut key={`pinned:${reference.key}`} loadingColor={options.loadingColor} loadingEffect={options.loadingEffect} reference={reference} view={view} moving={false} select={() => {}} detailed={detailed} serverLabel={multiHost ? hosts.find(host => host.serverId === reference.hostId)?.label : undefined} />} />}
+    {options.grouping === 'manual' && <SectionLabel view={view} dense={short} label={hasPinnedFolders ? t('Pinned folders') : t('Folders')} />}
     <Transition identity={`${options.grouping}:${targetHost}:${options.showTabs}`}>
-    {options.grouping !== 'manual' && <AutomaticTree pickerTree={pickerTree} addConversations={addConversations} revision={settings.revision} assignedConversations={assigned} conversationOptions={conversationOptions} unfiledOrder={hostId => hostState(hostId)?.ungroupedOrder ?? []} folderAction={folderAction} createFolder={hostId=>openFolderDialog(hostId)} foldersForHost={foldersForHost} mode={options.grouping} hosts={pickedHost ? hosts.filter(host => host.serverId === pickedHost) : hosts} view={view} row={conversationRow} />}
+    {options.grouping !== 'manual' && <AutomaticTree heading={<SectionLabel view={view} dense={short} label={options.grouping === 'project' ? t('Projects') : t('Servers')} />} pickerTree={pickerTree} addConversations={addConversations} revision={settings.revision} assignedConversations={assigned} conversationOptions={conversationOptions} unfiledOrder={hostId => hostState(hostId)?.ungroupedOrder ?? []} folderAction={folderAction} createFolder={hostId=>openFolderDialog(hostId)} foldersForHost={foldersForHost} mode={options.grouping} hosts={pickedHost ? hosts.filter(host => host.serverId === pickedHost) : hosts} view={view} row={conversationRow} />}
     {options.grouping === 'manual' && manualEntries.map(({group,depth,pinnedSection,renderKey}, entryIndex) => {
       const sectionHeading = hasPinnedFolders && !pinnedSection && (entryIndex === 0 || manualEntries[entryIndex - 1].pinnedSection) ? <SectionLabel view={view} dense={short} label={t('Folders')} /> : null;
-      if ('projectKey' in group && group.projectKey) return <Fragment key={renderKey}>{sectionHeading}<FollowRowScope canonical={!pinnedSection}><ProjectFolder group={group} groups={foldersForHost(targetHost!)} hostId={targetHost!} view={view} row={conversationRow} folderAction={folderAction} pickerTree={pickerTree} addConversations={addConversations} revision={settings.revision} options={conversationOptions} chooseDestination={selected ? destination => { const source = memberRef(targetHost!, selected); void dropConversation({hostId:source.hostId,agentId:source.agentId}, destination).then(ok => { if(ok) setSelected(null); }); } : undefined} foldersForHost={foldersForHost} /></FollowRowScope></Fragment>;
-      const displayGroup = displayedState.groups.find(candidate => candidate.id === group.id) ?? group;
+      if (group.projectKey) return <Fragment key={renderKey}>{sectionHeading}<FollowRowScope canonical={!pinnedSection}><ProjectFolder group={group} groups={manualFolders} indentation={depth * metrics.indentation} hostId={targetHost!} view={view} row={conversationRow} folderAction={folderAction} pickerTree={pickerTree} addConversations={addConversations} revision={settings.revision} options={conversationOptions} chooseDestination={selected ? destination => { const source = memberRef(targetHost!, selected); void dropConversation({hostId:source.hostId,agentId:source.agentId}, destination).then(ok => { if(ok) setSelected(null); }); } : undefined} foldersForHost={foldersForHost} /></FollowRowScope></Fragment>;
       const sourceIds = group.id === 'ungrouped' ? [...new Set([...state.ungroupedOrder, ...group.agentIds])] : group.agentIds;
       const memberAgents = filteredAgents.filter(agent => containsMember(group.agentIds, targetHost!, agent.hostId, agent.id));
       const rows = conversationOptions.sortBy === 'manual' ? sourceIds.flatMap(id => { const member = memberRef(targetHost!, id); return memberAgents.filter(agent => agent.id === member.agentId && agent.hostId === member.hostId); }) : memberAgents;
       const open = isExpanded(group.id);
-      const members = [...displayGroup.agentIds, ...displayedState.groups.filter(child => child.parentId === group.id).flatMap(child => child.agentIds)];
+      const members = groupMembers(displayedChildren, group);
       const folderStatus = aggregateStates(stateGroups.filter(bucket => bucket.items.some(agent => containsMember(members, targetHost!, agent.hostId, agent.id))).map(bucket => bucket.key));
       return <Fragment key={renderKey}>{sectionHeading}<FollowRowScope canonical={!pinnedSection}><FolderArrival fresh={group.id === freshFolderId}><View style={{ minWidth: 0, marginLeft: depth * metrics.indentation, marginTop: depth ? 0 : metrics.groupGap }}>
         <FolderDropTarget hostId={targetHost!} group={group.id === 'ungrouped' ? undefined : group} root={group.id === 'ungrouped'} view={view} activate={() => expand(group.id)}><DragFolderRow disabled={group.id === 'ungrouped'} source={{hostId:targetHost!,groupId:group.id}}><ConversationDropTarget destination={{ hostId: targetHost!, groupId: group.id === 'ungrouped' ? null : group.id }} view={view} activate={() => expand(group.id)}><View {...(view.layout.platform === 'web' && group.id !== 'ungrouped' ? { onContextMenu: (event: {preventDefault():void;stopPropagation():void;clientX:number;clientY:number}) => { event.preventDefault(); event.stopPropagation(); setFolderMenu({key:renderKey,anchor:{x:event.clientX,y:event.clientY}}); } } : {})} style={{ ...feedback, flexDirection: 'row', alignItems: 'center', borderRadius: 6 }}>
@@ -456,7 +477,7 @@ function AddConversation({ reference, view, add }: { reference: AgentRef; view: 
   return <Pressable theme={view.theme} accessibilityRole="button" accessibilityLabel={`Add ${title || 'Untitled conversation'}`} onPress={add} style={{ minHeight: view.layout.compact ? 44 : 36, padding: 8 }}><Text numberOfLines={2} style={{ color: view.theme.colors.foreground, fontSize: 12 }}>＋ {title || 'Untitled conversation'}</Text></Pressable>;
 }
 
-export function SectionLabel({ view, label, open, toggle, dense }: { view: PluginSidebarViewProps; label: string; open?: boolean; toggle?(): void; dense?: boolean }) {
+function SectionLabel({ view, label, open, toggle, dense }: { view: PluginSidebarViewProps; label: string; open?: boolean; toggle?(): void; dense?: boolean }) {
   const metrics = useSidebarMetrics();
   const c = view.theme.colors;
   const text = <Text selectable={false} style={{ flex: 1, color: c.foregroundMuted, fontSize: metrics.nestedText, fontWeight: '500' }}>{label}</Text>;
@@ -467,53 +488,33 @@ export function SectionLabel({ view, label, open, toggle, dense }: { view: Plugi
 const latestFirst = conversationOrder(defaultConversationOptions);
 const urgency = (state: string) => state === 'permission' || state === 'error' ? 0 : state === 'updated' ? 1 : 2;
 /** What is running, waiting on the user, or finished unread, across every project; quiet subtasks stay with their parent. */
-export function useActiveConversations(options: ConversationOptions, compact: boolean, dense?: boolean) {
-  const permissionCount = usePermissionCount();
-  const stateOf = (agent: Parameters<typeof conversationState>[0] & { hostId: string; id: string }) => conversationState(agent, permissionCount(agent));
-  const active = useSteadyList(useAgents({
-    where: agent => ['running', 'permission', 'error', 'updated'].includes(stateOf(agent)) && !quietSubtask(agent, permissionCount(agent)) && matchesConversation(agent, { ...options, permissionCount, parents: undefined }),
-    orderBy: (a, b) => urgency(stateOf(a)) - urgency(stateOf(b)) || latestFirst(a, b),
-  }));
-  return { count: active.length, rows: active.slice(0, dense ? 3 : compact ? 4 : 8) };
-}
-
-export function ActiveSection({ view, options, active, row, dense, stateKey = 'active', defaultOpen }: { view: PluginSidebarViewProps; options: ConversationOptions; active: ReturnType<typeof useActiveConversations>; row(reference: AgentRef): ReactNode; dense?: boolean; stateKey?: string; defaultOpen?: boolean }) {
+function ActiveSection({ view, options, row, dense }: { view: PluginSidebarViewProps; options: ConversationOptions; row(reference: AgentRef): ReactNode; dense?: boolean }) {
   // Starts folded when its rows already top their lists (latest activity first) or the sidebar is short. An explicit open is remembered.
-  const [open, setOpen] = useBranchOpen(stateKey, defaultOpen ?? !(dense || (options.sortBy === 'activity' && options.sortDirection === 'desc')));
-  if (!active.count) return null;
-  return <View style={{ minWidth: 0, marginBottom: 6 }}>
-    <SectionLabel view={view} dense={dense} label={`${t('In progress')} · ${active.count}`} open={open} toggle={() => setOpen(!open)} />
-    <Reveal open={open}>{active.rows.map(row)}</Reveal>
-  </View>;
-}
-
-/** Recent shortcuts use actual activity, independently of conversation and folder sort settings. */
-export function RecentSection({ view, options, row, excluded, hosts, limit, dense, stateKey = 'recent' }: { view: PluginSidebarViewProps; options: ConversationOptions; row(reference: AgentRef): ReactNode; excluded: ReadonlySet<string>; hosts?: string[]; limit: number; dense?: boolean; stateKey?: string }) {
-  const [open, setOpen] = useBranchOpen(stateKey);
-  const recent = useSteadyList(useAgents({
-    ...(hosts ? { hosts } : {}),
-    where: agent => !excluded.has(pinKey(agent.hostId, agent.id)) && matchesConversation(agent, options),
-    orderBy: ['lastActivityAt', 'desc'],
-  })).slice(0, limit);
-  if (!recent.length) return null;
-  return <View style={{ minWidth: 0, marginBottom: 6 }}>
-    <SectionLabel view={view} dense={dense} label={`${t('Recent')} · ${recent.length}`} open={open} toggle={() => setOpen(!open)} />
-    <Reveal open={open}>{recent.map(row)}</Reveal>
-  </View>;
-}
-
-/** Pinned conversations are additional shortcuts; their folder and project rows stay visible. */
-export function PinnedSection({ view, options, items, row, dense, stateKey = 'pinned' }: { view: PluginSidebarViewProps; options: ConversationOptions; items: readonly { hostId: string; agentId: string }[]; row(reference: AgentRef): ReactNode; dense?: boolean; stateKey?: string }) {
-  const [open, setOpen] = useBranchOpen(stateKey);
-  const order = new Map(items.map((item, index) => [pinKey(item.hostId, item.agentId), index]));
-  const pinned = useSteadyList(useAgents({
-    where: agent => order.has(pinKey(agent.hostId, agent.id)) && matchesConversation(agent, { ...options, parents: undefined, pinned: undefined }),
-    orderBy: (a, b) => (order.get(pinKey(a.hostId, a.id)) ?? 0) - (order.get(pinKey(b.hostId, b.id)) ?? 0),
+  const [open, setOpen] = useBranchOpen('active', !(dense || (options.sortBy === 'activity' && options.sortDirection === 'desc')));
+  const active = useSteadyList(useAgents({
+    where: agent => ['running', 'permission', 'error', 'updated'].includes(conversationState(agent, options.permissionCount?.(agent))) && !quietSubtask(agent, options.permissionCount?.(agent)) && matchesConversation(agent, { ...options, parents: undefined }),
+    orderBy: (a, b) => urgency(conversationState(a, options.permissionCount?.(a))) - urgency(conversationState(b, options.permissionCount?.(b))) || latestFirst(a, b),
   }));
-  if (!pinned.length) return null;
+  if (!active.length) return null;
   return <View style={{ minWidth: 0, marginBottom: 6 }}>
-    <SectionLabel view={view} dense={dense} label={`${t('Pinned')} · ${pinned.length}`} open={open} toggle={() => setOpen(!open)} />
-    <Reveal open={open}>{pinned.map(row)}</Reveal>
+    <SectionLabel view={view} dense={dense} label={`${t('In progress')} · ${active.length}`} open={open} toggle={() => setOpen(!open)} />
+    <Reveal open={open}>{active.slice(0, dense ? 3 : view.layout.compact ? 4 : 8).map(row)}</Reveal>
+  </View>;
+}
+
+function ShortcutSection({ section, view, items, row, dense }: {
+  section: 'recent' | 'pinned';
+  view: PluginSidebarViewProps;
+  items: readonly AgentRef[];
+  row(reference: AgentRef): ReactNode;
+  dense?: boolean;
+}) {
+  const [open, setOpen] = useBranchOpen(section);
+  if (!items.length) return null;
+  const label = section === 'recent' ? t('Recent') : t('Pinned');
+  return <View style={{ minWidth: 0, marginBottom: 6 }}>
+    <SectionLabel view={view} dense={dense} label={`${label} · ${items.length}`} open={open} toggle={() => setOpen(!open)} />
+    <Reveal open={open}>{items.map(row)}</Reveal>
   </View>;
 }
 

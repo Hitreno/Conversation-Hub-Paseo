@@ -49,21 +49,36 @@ export function useFollowChatRow(key:string,shortcut=false){
   return node;
 }
 /** This component is mounted only with an active ref, so entity hooks always receive a valid ref. */
-export function FollowActiveChat({active,enabled,groups,mode,pickHost,nesting=true,members}:{nesting?:boolean;members?:readonly {hostId:string;agentId:string}[];active:AgentRef;enabled:boolean;groups:readonly {hostId:string;groups:readonly Group[]}[];mode:'manual'|'project'|'server'|'server-project';pickHost(hostId:string):void}){
+export function FollowActiveChat({active,enabled,hasShortcut,groups,mode,pickHost,nesting=true,members}:{nesting?:boolean;members?:readonly {hostId:string;agentId:string}[];active:AgentRef;enabled:boolean;hasShortcut:boolean;groups:readonly {hostId:string;groups:readonly Group[]}[];mode:'manual'|'project'|'server'|'server-project';pickHost(hostId:string):void}){
   const agent=useAgent(active),parentAgent=useAgent(agent?.parentAgent??'');
   const parent=nesting&&parentAgent&&!parentAgent.background&&(!members||members.some(member=>member.hostId===parentAgent.hostId&&member.agentId===parentAgent.id))?parentAgent:null;
   const workspace=useWorkspace(parent?.workspace??agent?.workspace??'');
   const view=useViewState(),api=useContext(Context),last=useRef('');
+  const shortcutKey = useRef<string | null>(null);
   const plan=agent?followPlan(active,groups,mode,workspace?.project.key,parent?{hostId:parent.hostId,id:parent.id,key:parent.ref.key}:undefined):null;
   const signature=JSON.stringify([active.key,mode,plan]);
   const latest=useRef({view,api,pickHost,plan});latest.current={view,api,pickHost,plan};
   useEffect(()=>{
     const {view,api,pickHost,plan}=latest.current;
-    if(!enabled){last.current='';api?.cancel();return;}
+    if (!enabled) {
+      last.current = '';
+      shortcutKey.current = null;
+      api?.cancel();
+      return;
+    }
+    // Activity can push a chat out of Recent without the user changing chats.
+    if (hasShortcut) {
+      shortcutKey.current = active.key;
+      last.current = '';
+      api?.cancel();
+      return;
+    }
+    if (shortcutKey.current === active.key) return;
+    shortcutKey.current = null;
     if(!plan||!view||last.current===signature)return;
     last.current=signature;
     pickHost(plan.hostId);view.reveal(plan.keys);api?.request(active.key);
-  },[signature,enabled]);
+  },[signature,enabled,hasShortcut]);
   useEffect(()=>()=>api?.cancel(),[api]);
   return null;
 }

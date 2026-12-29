@@ -46,21 +46,13 @@ The [Russian README](README.ru.md) includes the same screens in Russian.
 
 ## Install from GitHub
 
-Requires **Paseo `>=0.17.3`** on the daemon and clients. The daemon host needs `npm` on its PATH and access to the npm registry to install the plugin’s locked server dependencies. Install the plugin on the daemon that owns your conversations:
+Requires **Paseo `>=0.17.3 <0.19.0 || >=0.21.1 <0.22.0`** on the daemon and clients. The daemon host needs `npm` on its PATH and access to the npm registry to install the plugin’s locked server dependencies. Install the plugin on the daemon that owns your conversations:
 
 ```sh
 paseo plugin add git:web-ant/Conversation-Hub-Paseo
 ```
 
 Select **Conversation Hub** in **Settings → Sidebar → Sidebar view** on each device. Open **Settings → Plugins → Conversation Hub** for appearance, language, automatic assignment, and the full description.
-
-For provider-based tabs, select **Chats / Work** as the sidebar view. Chats uses `pi-chat` and Work uses `pi`. Pins, projects, and recent conversations follow the selected provider; **In progress** is shared, and conversations listed there are not repeated in Recent. The **+** on a project creates a conversation for the selected provider in a separate workspace by default, without creating a Git worktree. Change **Project + action** in **Settings → Plugins → Conversation Hub · Chats / Work** to open a tab in the existing workspace instead. This setting applies to both tabs. On either tab, **New Chat** creates a separate workspace and conversation in the root directory of that tab’s default project. Set each project separately in **Settings → Plugins → Conversation Hub · Chats / Work**. On Chats, only conversations from the default project appear in Recent, and the project is omitted from Projects. On Work, the default project is listed like any other project.
-
-On iOS and Android, **New Chat** above the message field always uses the Chats tab’s default project and `pi-chat`, even when the sidebar is on Work.
-
-For a default project on the daemon that runs the plugin, Conversation Hub starts one Pi agent per tab in advance. The empty chat stays hidden in Conversation Hub until opened, but may appear in Paseo’s built-in lists. Clicking again before the first turn opens the same chat. After the first turn, the daemon warms the next slot. It keeps the slot warm even when all clients are closed. If no slot is available, the button creates a chat normally.
-
-Use **Archive project** in a project’s menu to move it to the collapsible **Archived projects** section on both tabs. **Restore project** moves it back. Archiving affects only the project list, not conversations, files, running agents, pins, Recent, or In progress.
 
 The runtime ID is **`conversation-hub`** and the display name is **Conversation Hub**. Version 0.3.1 uses the new ID for fresh installations.
 

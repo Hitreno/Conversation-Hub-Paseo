@@ -31,7 +31,7 @@ export function FolderActions({hostId,group,view,requestedAnchor,onMenuClose}:{h
     <ContextMenu anchor={point} close={closeMenu} view={view} actions={[
       {id:'edit',label:t('Edit'),onSelect:edit},
       {id:'pin',label:t(group.pinned?'Unpin folder':'Pin folder'),onSelect:()=>{void pin()}},
-      ...(!group.parentId?[{id:'child',label:t('New subfolder…'),onSelect:()=>{void controls.action(hostId,group,'child')}}]:[]),
+      {id:'child',label:t('New subfolder…'),onSelect:()=>{void controls.action(hostId,group,'child')}},
       ...(controls.moveUp?[{id:'move-up',label:t('Move up'),onSelect:()=>{void controls.moveUp!(hostId,group)}}]:[]),
       {id:'delete',label:t('Delete folder'),danger:true,onSelect:()=>{void controls.action(hostId,group,'delete')}},
     ]}/>

@@ -4,9 +4,9 @@ Conversation Hub turns Paseo’s sidebar into an organizer for existing conversa
 
 ## Folders, projects, and tabs
 
-Create folders and one level of subfolders. The folder editor combines the name, icon, color, pin, and linked workspace directories. Choose from 1,858 Lucide icons with search or use an emoji. Pinned folders and conversations appear as additional shortcuts at the top while remaining in their original locations. Unpinning removes the shortcut; deleting a folder keeps its chats.
+Create folders and subfolders at any depth. The folder editor combines the name, icon, color, pin, and linked workspace directories. Choose from 1,858 Lucide icons with search or use an emoji. Pinned folders and conversations appear as additional shortcuts at the top while remaining in their original locations. Unpinning removes the shortcut; deleting a folder keeps its chats.
 
-Drag conversations between folders or arrange them in a custom order. Folders can also be reordered or nested within the supported two levels. Project rows can be reordered without nesting. On touch screens, hold a row and move it; the list scrolls near its edges. To add several existing conversations, use a folder’s **+** and select them from **Current layout** or **Original sources**, grouped by server and workspace.
+Drag conversations between folders or arrange them in a custom order. Reorder folders or move them with their subfolders into another folder. Project rows can be reordered without nesting. On touch screens, hold a row and move it; the list scrolls near its edges. To add several existing conversations, use a folder’s **+** and select them from **Current layout** or **Original sources**, grouped by server and workspace.
 
 Custom tabs contain their own folder structures and a selected set of existing conversations, including conversations from different hosts. Closing a tab preserves its contents; reopen it from **View options → Custom tabs**. The selected tab is remembered separately on each device.
 
@@ -28,7 +28,7 @@ In project grouping, recent conversations load in batches with **Show more**, an
 
 Search conversation titles and narrow results by status, host, project, or labels. When the host has the Transcript Search plugin, the search box offers a handoff using the same query for full-history search; this plugin itself searches titles.
 
-**Reveal the open conversation** expands its original folder and scrolls to its row while keeping keyboard focus in the composer. When the conversation is outside the selected custom tab, navigation returns to **All**. Search and filters are preserved, so a filtered-out conversation may remain hidden. Manual folding after navigation is respected until another chat is opened.
+**Reveal the open conversation** expands its original folder and scrolls to its row while keeping keyboard focus in the composer. Conversations in **Recent** or **Pinned** leave folders and scroll position unchanged. When the conversation is outside the selected custom tab, navigation returns to **All**. Search and filters are preserved, so a filtered-out conversation may remain hidden. Manual folding after navigation is respected until another chat is opened.
 
 Use right-click, the row’s **…** menu, or a touch hold without moving for available actions: rename a conversation or workspace, pin or unpin, edit workspace labels, copy the path or branch, archive a conversation, archive a workspace, or permanently delete a conversation. The menu remains accessible on recent and pinned rows in compact layouts. Archiving and deletion ask for confirmation; workspace actions apply to the workspace and its conversations.
 
@@ -52,7 +52,7 @@ The preview uses sample conversations rather than private data. It includes cust
 
 ## Setup and saved data
 
-Requires Paseo `>=0.17.3` on the daemon and clients. Select **Conversation Hub** in **Settings → Sidebar → Sidebar view** on each device. Appearance settings are available under the plugin’s settings. No additional account or token is needed.
+Requires Paseo `>=0.17.3 <0.19.0 || >=0.21.1 <0.22.0` on the daemon and clients. Select **Conversation Hub** in **Settings → Sidebar → Sidebar view** on each device. Appearance settings are available under the plugin’s settings. No additional account or token is needed.
 
 Folder structure, membership, pins, project appearance, custom tabs, display preferences, and automatic-assignment rules are saved on the host and update across connected clients. Appearance, language override, open branches, expanded lists, and the selected tab are stored per device. **Reset appearance** preserves folders, conversations, and their order.
 

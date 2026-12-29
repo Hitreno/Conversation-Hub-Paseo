@@ -1,7 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {load}=require('./folder-fixture.cjs');
-const {orderFolders}=load('../shared/folder-order.ts');
-const {folderEntries}=load('../shared/folder-view.ts');
+const {load,orderFolders,folderEntries}=require('./folder-fixture.cjs');
 const group=(id,name,agentIds=[],parentId)=>({id,name,agentIds,...(parentId?{parentId}:{})});
 test('folder title order sorts siblings naturally without changing membership, pinning or saved manual order',()=>{
  const groups=[{...group('b','Папка 10',['b']),pinned:true},group('a','Папка 2',['a']),group('y','Я',['y'],'a'),group('d','А',['d'],'a')];
@@ -13,7 +11,7 @@ test('folder title order sorts siblings naturally without changing membership, p
 });
 test('folder activity includes subfolders and cross-host members, with empty folders last in either direction',()=>{
  const remote='host-agent:["remote","chat"]';
- const groups=[group('child','Child',[remote],'root'),group('root','Root',['old']),group('other','Other',['mid']),group('empty','Empty')];
+ const groups=[group('root','Root',['old']),group('child','Child',[],'root'),group('grandchild','Grandchild',[remote],'child'),group('other','Other',['mid']),group('empty','Empty')];
  const times=new Map([[remote,30],['old',10],['mid',20]]);
  assert.deepEqual(orderFolders(groups,'activity','desc',times).filter(g=>!g.parentId).map(g=>g.id),['root','other','empty']);
  assert.deepEqual(orderFolders(groups,'activity','asc',times).filter(g=>!g.parentId).map(g=>g.id),['other','root','empty']);

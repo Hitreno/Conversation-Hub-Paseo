@@ -2,6 +2,44 @@
 export interface Group { id: string; parentId?: string; topLevel?: boolean; projectKey?: string; name: string; icon?: string; color?: string; pinned?: boolean; workspacePaths?:string[]; agentIds: string[] }
 export interface FolderAssignment { hostId: string; agentId: string; folderHostId: string; groupId: string | null; beforeId?: string; beforeHostId?: string }
 export interface Organization { assignments?: FolderAssignment[]; mode: 'folders' | 'dividers'; groups: Group[]; ungroupedOrder: string[] }
+
+export function groupAncestors(groups: ReadonlyMap<string, Group>, parentId?: string): Group[] {
+  const ancestors: Group[] = [];
+  const visited = new Set<string>();
+  let parent = parentId ? groups.get(parentId) : undefined;
+  while (parent && !visited.has(parent.id)) {
+    ancestors.push(parent);
+    visited.add(parent.id);
+    parent = parent.parentId ? groups.get(parent.parentId) : undefined;
+  }
+  return ancestors;
+}
+
+export function groupsByParent(groups: readonly Group[]): Map<string | undefined, Group[]> {
+  const children = new Map<string | undefined, Group[]>();
+  for (const group of groups) {
+    const parentId = group.parentId || undefined;
+    const siblings = children.get(parentId);
+    if (siblings) siblings.push(group);
+    else children.set(parentId, [group]);
+  }
+  return children;
+}
+
+export function groupMembers(children: ReadonlyMap<string | undefined, readonly Group[]>, root: Group): string[] {
+  const members: string[] = [];
+  const visited = new Set<string>();
+  const remaining = [root];
+  while (remaining.length) {
+    const group = remaining.pop()!;
+    if (visited.has(group.id)) continue;
+    visited.add(group.id);
+    for (const id of group.agentIds) members.push(id);
+    for (const child of children.get(group.id) ?? []) remaining.push(child);
+  }
+  return members;
+}
+
 export function moveAgent(state: Organization, agentId: string, groupId: string | null, beforeId?: string): Organization {
   if (beforeId === agentId) return state;
   if (groupId !== null && !state.groups.some(g => g.id === groupId)) return state;
@@ -24,8 +62,8 @@ export function removeGroup(state: Organization, id: string): Organization {
   if (!group) return state;
   const groups = state.groups.filter(g => g.id !== id).map(g => {
     if (g.parentId !== id) return g;
-    const { parentId: _parentId, ...promoted } = g;
-    // A child promoted from a root-level folder stays beside the hosts.
+    const { parentId: _parentId, topLevel: _topLevel, ...promoted } = g;
+    if (group.parentId) return { ...promoted, parentId: group.parentId };
     return group.topLevel ? { ...promoted, topLevel: true } : promoted;
   });
   return { ...state, groups, ungroupedOrder: [...state.ungroupedOrder, ...group.agentIds.filter(id => !state.ungroupedOrder.includes(id))] };
@@ -69,8 +107,10 @@ export interface GroupPlacement { parentId: string | null; topLevel?: boolean; s
 export function canRelocateGroup(groups: readonly Group[], sourceId: string, destination: GroupPlacement): boolean {
   const source = groups.find(group => group.id === sourceId);
   if (!source || destination.parentId === sourceId || destination.siblingId === sourceId) return false;
-  const parent = destination.parentId === null ? null : groups.find(group => group.id === destination.parentId);
-  if (destination.parentId !== null && (!parent || parent.parentId || groups.some(group => group.parentId === sourceId))) return false;
+  if (destination.parentId !== null) {
+    const ancestors = groupAncestors(new Map(groups.map(group => [group.id, group])), destination.parentId);
+    if (!ancestors.length || ancestors.some(group => group.id === sourceId)) return false;
+  }
   if (destination.siblingId) {
     const sibling = groups.find(group => group.id === destination.siblingId);
     if (!sibling || (sibling.parentId ?? null) !== destination.parentId) return false;

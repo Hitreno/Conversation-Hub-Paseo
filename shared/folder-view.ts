@@ -1,4 +1,4 @@
-import type { Group } from './model';
+import { groupAncestors, groupsByParent, type Group } from './model';
 export type FolderPatch = Partial<Pick<Group, 'name' | 'icon' | 'color' | 'pinned' | 'workspacePaths'>>;
 export interface FolderEntry { group: Group; depth: number; pinnedSection: boolean; renderKey: string }
 export function matchesFolder(group: Pick<Group, 'name'>, search: string): boolean {
@@ -7,22 +7,34 @@ export function matchesFolder(group: Pick<Group, 'name'>, search: string): boole
 }
 /** A pinned folder is a shortcut; its canonical row and parent membership stay in place. */
 export function favoriteFolderRoots(groups: readonly Group[]): Group[] {
-  return groups.filter(group=>group.pinned && (!group.parentId || !groups.some(parent=>parent.id===group.parentId && parent.pinned)));
+  const byId = new Map(groups.map(group => [group.id, group]));
+  return groups.filter(group => group.pinned && !groupAncestors(byId, group.parentId).some(parent => parent.pinned));
 }
 export function folderEntries(groups: readonly Group[], isOpen: (id: string) => boolean, showPinned = true, search = ''): FolderEntry[] {
   const result: FolderEntry[] = [];
-  const matches = (group: Group) => matchesFolder(group, search);
-  const append=(group:Group,pinnedSection:boolean)=>{
-    const prefix=pinnedSection?'favorite':'regular';
-    result.push({group,depth:0,pinnedSection,renderKey:JSON.stringify([prefix,group.id])});
-    if(!group.projectKey&&isOpen(group.id))for(const child of groups.filter(item=>item.parentId===group.id&&matches(item)))
-      result.push({group:child,depth:1,pinnedSection,renderKey:JSON.stringify([prefix,group.id,child.id])});
+  const visible = groups.filter(group => matchesFolder(group, search));
+  const visibleIds = new Set(visible.map(group => group.id));
+  const children = groupsByParent(visible);
+  const append = (roots: readonly Group[], pinnedSection: boolean) => {
+    const visited = new Set<string>();
+    const pending = roots.map(group => ({ group, depth: 0 })).reverse();
+    while (pending.length) {
+      const { group, depth } = pending.pop()!;
+      if (visited.has(group.id)) continue;
+      visited.add(group.id);
+      result.push({ group, depth, pinnedSection, renderKey: JSON.stringify([pinnedSection ? 'favorite' : 'regular', group.id]) });
+      // Project rows render their own children.
+      if (group.projectKey || !isOpen(group.id)) continue;
+      const siblings = children.get(group.id) ?? [];
+      for (let index = siblings.length - 1; index >= 0; index--) {
+        pending.push({ group: siblings[index], depth: depth + 1 });
+      }
+    }
   };
-  if(showPinned)for(const group of favoriteFolderRoots(groups).filter(matches))append(group,true);
-  for(const group of groups.filter(item=>!item.parentId&&matches(item)))append(group,false);
-  // A matching child is still a search result when its parent name does not match.
-  for(const group of groups.filter(item=>!!item.parentId&&matches(item)&&!groups.some(parent=>parent.id===item.parentId&&matches(parent))))
-    result.push({group,depth:0,pinnedSection:false,renderKey:JSON.stringify(['regular',group.id])});
+  if (showPinned) append(favoriteFolderRoots(visible), true);
+  const roots = children.get(undefined) ?? [];
+  const detached = visible.filter(group => group.parentId && !visibleIds.has(group.parentId));
+  append([...roots, ...detached], false);
   return result;
 }
 export function pinnedFirst<T extends { pinned?: boolean }>(groups: readonly T[]): T[] {

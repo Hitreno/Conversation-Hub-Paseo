@@ -48,7 +48,7 @@ export function AppearanceSettings({ theme, layout }: PluginSurfaceProps) {
       <SettingsSelect label={t('Indentation')} hint={t('Controls the indentation of folders and conversations.')} value={values.indent} options={(['narrow','normal','wide'] as const).map(value => ({value,label:t(({narrow:'Narrow indentation',normal:'Normal indentation',wide:'Wide indentation'})[value])}))} disabled={saving} onValueChange={indent => { void update({indent}); }} />
       <SettingsSelect label={t('Titles')} value={String(values.titleLines)} options={[{value:'1',label:t('Single line')},{value:'2',label:t('Two lines')}]} disabled={saving} onValueChange={value => { void update({titleLines:Number(value) as 1|2}); }} />
     </SettingsCard></SettingsSection>
-    <SettingsSection title={t('Navigation')}><SettingsCard><SettingsSwitch label={t('Reveal the open conversation')} hint={t('Expand its folder and scroll to the conversation without moving keyboard focus.')} value={values.followActiveChat} disabled={saving} onValueChange={followActiveChat=>{void update({followActiveChat})}}/></SettingsCard></SettingsSection>
+    <SettingsSection title={t('Navigation')}><SettingsCard><SettingsSwitch label={t('Reveal the open conversation')} hint={t('Expand the folder and scroll to the conversation unless it appears in Recent or Pinned.')} value={values.followActiveChat} disabled={saving} onValueChange={followActiveChat=>{void update({followActiveChat})}}/></SettingsCard></SettingsSection>
     {routing.status==='ready'&&<SettingsSection title={t('Workspace folder assignment')}><SettingsCard>
       {([
        ['enabled','Automatically assign new workspaces','Set linked directories or patterns when creating or editing a folder.'],

@@ -52,9 +52,28 @@ test('folder reparenting preserves conversations, removes root marker, and promo
  const root=relocateGroup(nested,'a',{parentId:null,topLevel:true});assert.equal(root.groups.find(g=>g.id==='a').topLevel,true);assert.equal(Object.hasOwn(root.groups.find(g=>g.id==='a'),'parentId'),false);assert.deepEqual(root,JSON.parse(JSON.stringify(root)));
  const host=relocateGroup(root,'a',{parentId:null,topLevel:false});assert.equal(Object.hasOwn(host.groups.find(g=>g.id==='a'),'topLevel'),false);
 });
-test('folder drops reject cycles, a third level, parents with children, and stale destinations',()=>{
- const {relocateGroup}=moduleObject.exports;const state={mode:'folders',groups:[{id:'a',name:'A',agentIds:[]},{id:'b',name:'B',agentIds:[]},{id:'child',name:'Child',parentId:'a',agentIds:[]},{id:'project',name:'Project',projectKey:'p',agentIds:[]}],ungroupedOrder:[]};
- for(const [source,destination] of [['a',{parentId:'a'}],['a',{parentId:'child'}],['b',{parentId:'child'}],['a',{parentId:'b'}],['b',{parentId:'missing'}],['b',{parentId:null,siblingId:'b'}]])assert.equal(relocateGroup(state,source,destination),state);
+test('folder drops reject cycles and stale destinations',()=>{
+ const {relocateGroup}=moduleObject.exports;const state={mode:'folders',groups:[{id:'a',name:'A',agentIds:[]},{id:'b',name:'B',agentIds:[]},{id:'child',name:'Child',parentId:'a',agentIds:[]},{id:'grandchild',name:'Grandchild',parentId:'child',agentIds:[]}],ungroupedOrder:[]};
+ for(const [source,destination] of [['a',{parentId:'a'}],['a',{parentId:'child'}],['a',{parentId:'grandchild'}],['b',{parentId:'missing'}],['b',{parentId:null,siblingId:'b'}]])assert.equal(relocateGroup(state,source,destination),state);
+});
+test('moving a folder under a subfolder retains its subtree and deleting it promotes its children one level',()=>{
+ const {relocateGroup,groupsByParent,groupMembers}=moduleObject.exports;
+ const groups=[
+  {id:'root',name:'Root',agentIds:[]},
+  {id:'target',name:'Target',parentId:'root',agentIds:[]},
+  {id:'source',name:'Source',agentIds:['source-chat']},
+  {id:'child',name:'Child',parentId:'source',agentIds:[]},
+  {id:'leaf',name:'Leaf',parentId:'child',agentIds:['leaf-chat']},
+ ];
+ const state={mode:'folders',groups,ungroupedOrder:[]};
+ const moved=relocateGroup(state,'source',{parentId:'target'});
+ assert.equal(moved.groups.find(g=>g.id==='source').parentId,'target');
+ assert.deepEqual(groupMembers(groupsByParent(moved.groups),groups[0]),['source-chat','leaf-chat']);
+ const removed=removeGroup(moved,'source');
+ assert.equal(removed.groups.find(g=>g.id==='child').parentId,'target');
+ assert.equal(removed.groups.find(g=>g.id==='leaf').parentId,'child');
+ assert.deepEqual(removed.ungroupedOrder,['source-chat']);
+ assert.deepEqual(groupMembers(groupsByParent(removed.groups),groups[0]),['leaf-chat']);
 });
 test('folder edge reordering uses sibling placement and leaves member IDs unchanged',()=>{
  const {relocateGroup}=moduleObject.exports;const state={mode:'folders',groups:[{id:'a',name:'A',topLevel:true,agentIds:['x']},{id:'b',name:'B',topLevel:true,agentIds:['y']},{id:'c',name:'C',topLevel:true,agentIds:[]}],ungroupedOrder:[]};
@@ -75,7 +94,7 @@ test('project display membership includes native conversations without overridin
  const result=withProjectMembers(state,'local',[{key:'project',workspaceKeys:['w']}],agents,[]);
  assert.deepEqual(result.groups[0].agentIds,['extra','native']);assert.deepEqual(state.groups[0].agentIds,['extra']);assert.equal(result.groups[1],state.groups[1]);
 });
-test('folders and projects can nest inside a top-level project while depth constraints remain',()=>{
+test('folders can nest inside a top-level project while cycles are rejected',()=>{
  const {relocateGroup}=moduleObject.exports;const state={mode:'folders',groups:[{id:'p',name:'Star',projectKey:'project',agentIds:['chat']},{id:'f',name:'Folder',agentIds:[]}],ungroupedOrder:[]};
  const next=relocateGroup(state,'f',{parentId:'p'});assert.equal(next.groups.find(g=>g.id==='f').parentId,'p');assert.equal(relocateGroup(next,'p',{parentId:'f'}),next);
 });

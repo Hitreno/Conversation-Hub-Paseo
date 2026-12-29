@@ -27,3 +27,36 @@ test('nested chats reveal their displayed parent even if the child has separate 
 test('a parent outside saved folders stays the target of an explicitly filed subtask',()=>{
  const parent={hostId:'local',id:'parent',key:'local:parent'};assert.deepEqual(followPlan(chat,[{hostId:'local',groups:[{id:'child-only',agentIds:['a']}]}],'manual',undefined,parent),{hostId:'local',keys:['folder:local:ungrouped','subtasks:local:parent']});
 });
+
+test('shortcuts cancel pending scrolling and stay put until another chat is selected', () => {
+  const calls = [], refs = [];
+  let cursor = 0;
+  const api = { cancel: () => calls.push('cancel'), request: key => calls.push(key) };
+  const { FollowActiveChat } = load('../client/follow-chat.tsx', {
+    react: {
+      createContext: () => ({}), useContext: () => api,
+      useRef: value => refs[cursor++] ??= { current: value },
+      useEffect: effect => effect(),
+    },
+    '@getpaseo/plugin/client': { useAgent: ref => ref || null, useWorkspace: () => null },
+    './view-state': { useViewState: () => ({ reveal: keys => calls.push(...keys) }) },
+    '../shared/follow-chat': { followPlan },
+  });
+  const render = (id, hasShortcut) => {
+    cursor = 0;
+    FollowActiveChat({
+      active: {hostId:'local', id, key:'local:'+id}, enabled:true, hasShortcut,
+      groups:[{hostId:'local', groups:[{id:'work', agentIds:['a','b']}]}],
+      mode:'manual', pickHost: host => calls.push(host),
+    });
+  };
+  render('a', false);
+  assert.deepEqual(calls.splice(0), ['local', 'folder:local:work', 'local:a']);
+  render('b', true);
+  render('b', false);
+  assert.deepEqual(calls.splice(0), ['cancel']);
+  render('a', true);
+  assert.deepEqual(calls.splice(0), ['cancel']);
+  render('b', false);
+  assert.deepEqual(calls, ['local', 'folder:local:work', 'local:b']);
+});
