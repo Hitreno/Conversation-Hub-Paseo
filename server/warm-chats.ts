@@ -131,7 +131,9 @@ export class WarmChats {
     }
     const current = (await ref.refresh())?.agent;
     if (current && !current.capabilities.supportsStreaming && this.isUnused(current)) {
-      throw new Error('Warm chat runtime did not load');
+      // Newer daemons can return cached commands without loading a saved Pi session.
+      // Retire only the marker; never delete the original conversation.
+      return null;
     }
     return current ?? null;
   }
